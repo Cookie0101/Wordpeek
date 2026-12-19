@@ -1,8 +1,6 @@
 //! macOS 平台实现：系统权限检测、屏幕信息缓存、光标/工作区（CGEvent 坐标系）、
 //! Cmd+C 复制注入（需辅助功能权限）、CGDisplay 抓屏合成。
 
-use std::sync::OnceLock;
-
 use core_graphics::display::CGDisplay;
 use objc2::rc::Retained;
 
@@ -131,7 +129,7 @@ struct MacScreen {
     scale: f64,
 }
 
-static MAC_SCREENS: OnceLock<Vec<MacScreen>> = OnceLock::new();
+static MAC_SCREENS: parking_lot::Mutex<Vec<MacScreen>> = parking_lot::Mutex::new(Vec::new());
 
 fn init_mac_screens() {
     use objc2_app_kit::NSScreen;
@@ -164,21 +162,23 @@ fn init_mac_screens() {
             scale,
         });
     }
-    println!("[mac] screens: {} 个, 缓存工作区", out.len());
-    let _ = MAC_SCREENS.set(out);
+    println!("[mac] screens: {} 个, 刷新工作区缓存", out.len());
+    *MAC_SCREENS.lock() = out;
+}
+
+/// 刷新屏幕工作区缓存（插拔外接显示器/改缩放后自动同步，避免坐标永久过期）
+pub fn refresh_screens(app: &tauri::AppHandle) {
+    let _ = app.run_on_main_thread(init_mac_screens);
 }
 
 // ---------- 光标与工作区 ----------
 
 /// CGEvent 坐标（点、左上原点）→ 物理像素：按点所在屏的缩放换算
 fn physical_from_point(x: f64, y: f64) -> (i32, i32) {
-    let scale = MAC_SCREENS
-        .get()
-        .and_then(|screens| {
-            screens
-                .iter()
-                .find(|s| x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h)
-        })
+    let screens = MAC_SCREENS.lock();
+    let scale = screens
+        .iter()
+        .find(|s| x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h)
         .map(|s| s.scale)
         .unwrap_or(2.0);
     ((x * scale).round() as i32, (y * scale).round() as i32)
@@ -201,20 +201,19 @@ pub fn cursor_pos() -> (i32, i32) {
 /// 光标所在显示器的工作区（物理像素，排除菜单栏/Dock）；拿不到时返回 (0,0,0,0)，
 /// 前端会退回用虚拟屏边界锚制。
 pub fn work_area_at(x: i32, y: i32) -> (i32, i32, i32, i32) {
-    if let Some(screens) = MAC_SCREENS.get() {
-        for s in screens {
-            let sx = (s.x * s.scale).round() as i32;
-            let sy = (s.y * s.scale).round() as i32;
-            let sw = (s.w * s.scale).round() as i32;
-            let sh = (s.h * s.scale).round() as i32;
-            if x >= sx && x < sx + sw && y >= sy && y < sy + sh {
-                return (
-                    (s.wx * s.scale).round() as i32,
-                    (s.wy * s.scale).round() as i32,
-                    (s.ww * s.scale).round() as i32,
-                    (s.wh * s.scale).round() as i32,
-                );
-            }
+    let screens = MAC_SCREENS.lock();
+    for s in screens.iter() {
+        let sx = (s.x * s.scale).round() as i32;
+        let sy = (s.y * s.scale).round() as i32;
+        let sw = (s.w * s.scale).round() as i32;
+        let sh = (s.h * s.scale).round() as i32;
+        if x >= sx && x < sx + sw && y >= sy && y < sy + sh {
+            return (
+                (s.wx * s.scale).round() as i32,
+                (s.wy * s.scale).round() as i32,
+                (s.ww * s.scale).round() as i32,
+                (s.wh * s.scale).round() as i32,
+            );
         }
     }
     (0, 0, 0, 0)

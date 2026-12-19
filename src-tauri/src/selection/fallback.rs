@@ -122,7 +122,15 @@ fn grab_selection(app: &AppHandle) -> Option<String> {
             }
             Some(text)
         }
-        None => None,
+        None => {
+            if ctx.elevated {
+                crate::windows::show_hud(
+                    app,
+                    "当前窗口为管理员权限，无法自动取词（可用截图翻译）",
+                );
+            }
+            None
+        }
     }
 }
 

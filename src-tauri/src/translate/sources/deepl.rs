@@ -84,16 +84,30 @@ async fn translate_deepl(text: &str, to: &str) -> Result<WordInfo, String> {
         "Accept-Language: en-US,en;q=0.9",
         "-w",
         "\n%{http_code}",
-        "-d",
-        &body.to_string(),
+        "--data-binary",
+        "@-",
     ])
+    .stdin(Stdio::piped())
     .stdout(Stdio::piped())
     .stderr(Stdio::null());
 
-    let output = cmd
-        .output()
-        .await
+    // 通过 stdin 传 JSON body，彻底规避 Windows 32KB 命令行长度上限
+    let mut child = cmd
+        .spawn()
         .map_err(|e| format!("curl 启动失败: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        use tokio::io::AsyncWriteExt;
+        let payload = body.to_string();
+        stdin
+            .write_all(payload.as_bytes())
+            .await
+            .map_err(|e| format!("写入 DeepL 请求体失败: {e}"))?;
+        let _ = stdin.shutdown().await;
+    }
+    let output = child
+        .wait_with_output()
+        .await
+        .map_err(|e| format!("等待 curl 响应失败: {e}"))?;
     let raw = String::from_utf8_lossy(&output.stdout);
     // 末行是 -w 写的状态码
     let (resp_body, status) = match raw.rsplit_once('\n') {

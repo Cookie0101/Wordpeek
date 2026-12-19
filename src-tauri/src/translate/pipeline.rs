@@ -36,12 +36,38 @@ async fn try_translate(
     src.translate(text, to, cfg).await
 }
 
+/// 明显属于整句/长段时跳过有道词典直奔句子源（DeepL/必应）：
+/// 1–3 个英文单词及常见短语（如 "look forward to"）仍走有道词典拿完整音标与释义；
+/// 4 词及以上、含句末/分句标点、换行、超长文本或 3 字以上中文直接跳过，避免白等一次网络 RTT
+pub(crate) fn should_skip_youdao_dict(text: &str) -> bool {
+    let s = text.trim();
+    if s.len() > 48 || s.contains('\n') {
+        return true;
+    }
+    if s.chars()
+        .any(|c| matches!(c, '.' | ',' | ';' | '!' | '?' | '。' | '，' | '；' | '！' | '？' | ':'))
+    {
+        return true;
+    }
+    let cjk = s
+        .chars()
+        .filter(|&c| ('\u{4e00}'..='\u{9fff}').contains(&c))
+        .count();
+    if cjk > 2 {
+        return true;
+    }
+    s.split_whitespace().count() >= 4
+}
+
 /// 翻译核心：按顺序逐源尝试，首个成功即返回、全失败才报错；to: "zh" | "en"。
 pub(crate) const SOURCE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
 pub async fn translate_text(cfg: &AppConfig, text: &str, to: &str) -> Result<WordInfo, String> {
     let to = if to == "en" { "en" } else { "zh" };
-    let order = capable_order(cfg, to);
+    let mut order = capable_order(cfg, to);
+    if should_skip_youdao_dict(text) && order.len() > 1 {
+        order.retain(|s| s != "youdao");
+    }
     if order.is_empty() {
         return Err("没有可用的翻译源：内置源已关闭且未勾选（或未配密钥的）额外源".into());
     }
@@ -97,6 +123,16 @@ mod tests {
         cfg.sources = vec!["deepl".into()];
         assert_eq!(capable_order(&cfg, "en"), vec!["deepl", "bing"]);
         assert_eq!(capable_order(&cfg, "zh"), vec!["youdao", "deepl", "bing"]);
+    }
+
+    #[test]
+    fn skips_youdao_for_sentences_but_keeps_words_and_phrases() {
+        assert!(!should_skip_youdao_dict("hello"));
+        assert!(!should_skip_youdao_dict("machine learning"));
+        assert!(!should_skip_youdao_dict("look forward to"));
+        assert!(should_skip_youdao_dict("The rain in Spain falls mainly on the plain"));
+        assert!(should_skip_youdao_dict("Hello, world!"));
+        assert!(should_skip_youdao_dict("今天天气很好"));
     }
 
     // 真网络请求：默认忽略，跑法 cargo test -- --ignored

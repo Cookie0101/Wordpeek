@@ -206,6 +206,15 @@ pub fn init(app: &tauri::AppHandle) {
     macos::init(app);
 }
 
+/// 刷新显示器工作区缓存（macOS 插拔外接屏/改缩放后同步；Windows 每次现查无需缓存）
+#[cfg(windows)]
+pub fn refresh_screens(_app: &tauri::AppHandle) {}
+
+#[cfg(target_os = "macos")]
+pub fn refresh_screens(app: &tauri::AppHandle) {
+    macos::refresh_screens(app);
+}
+
 /// 截图遮罩窗口的额外平台处理（Windows 无需）
 #[cfg(windows)]
 pub fn prepare_overlay(_win: &tauri::WebviewWindow) {}
