@@ -3,6 +3,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{Emitter, Manager};
 
+mod autostart;
 mod capture;
 mod geometry;
 mod hotkeys;
@@ -242,7 +243,13 @@ fn main() {
             translate::save_settings,
             translate::save_popup_width,
             translate::save_settings_section,
-            translate::save_theme
+            translate::save_theme,
+            translate::set_selection_dot,
+            hotkeys::get_failed_hotkeys,
+            hotkeys::pause_hotkeys,
+            hotkeys::resume_hotkeys,
+            autostart::get_autostart,
+            autostart::set_autostart
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

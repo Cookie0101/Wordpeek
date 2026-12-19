@@ -1,9 +1,38 @@
 //! 全局快捷键：解析/校验/注册。从 main.rs 整体迁出（纯移动不改逻辑）。
 
+use parking_lot::Mutex;
 use tauri::AppHandle;
 use tauri_plugin_global_shortcut::{
     Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState,
 };
+
+/// 最近一次 register_hotkeys 中注册失败的快捷键列表，供设置页展示冲突提示
+static FAILED_HOTKEYS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// 获取最近一次快捷键注册失败的列表（前端打开设置页时查询）
+#[tauri::command]
+pub(crate) fn get_failed_hotkeys() -> Vec<String> {
+    FAILED_HOTKEYS.lock().clone()
+}
+
+/// 录制新快捷键前临时暂停全部全局热键，避免按到现有热键触发截图/划词/输入窗
+#[tauri::command]
+pub(crate) fn pause_hotkeys(app: AppHandle) {
+    if let Err(e) = app.global_shortcut().unregister_all() {
+        eprintln!("[shortcut] 暂停快捷键失败: {e}");
+    }
+}
+
+/// 取消录制或离开录制态时恢复当前配置的全局热键
+#[tauri::command]
+pub(crate) fn resume_hotkeys(app: AppHandle) {
+    use tauri::Manager;
+    let cfg = app
+        .state::<parking_lot::Mutex<crate::translate::AppConfig>>()
+        .lock()
+        .clone();
+    register_hotkeys(&app, &cfg);
+}
 
 /// 解析 "Alt+Z" 形式的快捷键字符串
 pub(crate) fn parse_hotkey(s: &str) -> Result<Shortcut, String> {
@@ -77,13 +106,21 @@ pub(crate) fn register_hotkeys(app: &AppHandle, cfg: &crate::translate::AppConfi
     // 有重复直接全不注册
     if let Err(e) = validate_hotkeys(&[&cfg.hotkey, &cfg.screenshot_hotkey, &cfg.input_hotkey, &cfg.icon_hotkey]) {
         eprintln!("[shortcut] {e}");
-        return vec![e];
+        let errs = vec![e];
+        *FAILED_HOTKEYS.lock() = errs.clone();
+        return errs;
     }
     macro_rules! reg {
         ($hotkey:expr, $handler:expr) => {
-            if let Ok(sc) = parse_hotkey(&$hotkey) {
-                if let Err(e) = app.global_shortcut().on_shortcut(sc, $handler) {
-                    eprintln!("[shortcut] {} 注册失败: {e}", $hotkey);
+            match parse_hotkey(&$hotkey) {
+                Ok(sc) => {
+                    if let Err(e) = app.global_shortcut().on_shortcut(sc, $handler) {
+                        eprintln!("[shortcut] {} 注册失败: {e}", $hotkey);
+                        failed.push($hotkey.clone());
+                    }
+                }
+                Err(e) => {
+                    eprintln!("[shortcut] {} 解析失败: {e}", $hotkey);
                     failed.push($hotkey.clone());
                 }
             }
@@ -109,6 +146,7 @@ pub(crate) fn register_hotkeys(app: &AppHandle, cfg: &crate::translate::AppConfi
             crate::translate::toggle_selection_dot(app);
         }
     });
+    *FAILED_HOTKEYS.lock() = failed.clone();
     failed
 }
 

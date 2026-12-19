@@ -1,37 +1,68 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import s from "./index.module.css";
 
 const IS_MAC = navigator.userAgent.includes("Macintosh");
 
 /** 存的是跨平台的 Ctrl/Alt/Shift/Super，展示时按平台换成用户键盘上的字（mac 上 Alt 是 Option、Super 是 Cmd） */
 const MAC_MOD_LABEL: Record<string, string> = { Alt: "⌥ Option", Super: "⌘ Cmd" };
-const displayHotkey = (v: string) =>
-  IS_MAC ? v.split("+").map((p) => MAC_MOD_LABEL[p] ?? p).join("+") : v;
+export const displayHotkey = (v: string) =>
+  IS_MAC ? v.split("+").map((p) => MAC_MOD_LABEL[p] ?? p).join(" + ") : v.split("+").join(" + ");
 
-/** 快捷键录制输入框：点击后按下组合键录制，Esc 取消。
- *  用 e.code（物理按键）而非 e.key，避免中文输入法把按键吞成 "Process" */
-export default function HotkeyRecorder({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const [recording, setRecording] = useState(false);
-  const [error, setError] = useState("");
+function formatMods(e: KeyboardEvent): string[] {
+  const parts: string[] = [];
+  if (e.ctrlKey) parts.push("Ctrl");
+  if (e.altKey) parts.push("Alt");
+  if (e.shiftKey) parts.push("Shift");
+  if (e.metaKey) parts.push("Super");
+  return parts;
+}
+
+export interface HotkeyRecorderProps {
+  value: string;
+  recording: boolean;
+  conflict?: boolean;
+  disabled?: boolean;
+  onStart: () => void;
+  onCancel: () => void;
+  onChange: (next: string) => void;
+  onError?: (msg: string) => void;
+}
+
+/** 受控快捷键录制按钮：全局同一时刻只允许一个录制框生效，点击外部或 Esc 自动退出；
+ *  按住修饰键时实时预览（如 Ctrl + ...），用 e.code 避免中文输入法吞键 */
+export default function HotkeyRecorder({
+  value,
+  recording,
+  conflict = false,
+  disabled = false,
+  onStart,
+  onCancel,
+  onChange,
+  onError,
+}: HotkeyRecorderProps) {
+  const btnRef = useRef<HTMLButtonElement | null>(null);
+  const [heldMods, setHeldMods] = useState<string[]>([]);
 
   useEffect(() => {
-    if (!recording) return;
-    const onKey = (e: KeyboardEvent) => {
+    if (!recording) {
+      setHeldMods([]);
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
       if (e.code === "Escape") {
-        setRecording(false);
-        setError("");
+        onError?.("");
+        onCancel();
         return;
       }
-      // 修饰键单独按下时先等待完整组合
-      if (/^(Control|Alt|Shift|Meta)(Left|Right)?$/.test(e.code)) return;
-
-      const parts: string[] = [];
-      if (e.ctrlKey) parts.push("Ctrl");
-      if (e.altKey) parts.push("Alt");
-      if (e.shiftKey) parts.push("Shift");
-      if (e.metaKey) parts.push("Super");
+      const parts = formatMods(e);
+      // 修饰键单独按下时实时预览已按下的修饰键，等待主键
+      if (/^(Control|Alt|Shift|Meta)(Left|Right)?$/.test(e.code)) {
+        setHeldMods(parts);
+        onError?.("");
+        return;
+      }
 
       let keyName: string | null = null;
       if (/^Key[A-Z]$/.test(e.code)) keyName = e.code.slice(3);
@@ -39,42 +70,74 @@ export default function HotkeyRecorder({ value, onChange }: { value: string; onC
       else if (/^F([1-9]|1[0-2])$/.test(e.code)) keyName = e.code;
 
       if (!keyName) {
-        setError("不支持的按键，可用字母、数字、F1-F12");
+        onError?.("不支持该按键，请使用字母、数字或 F1–F12");
         return;
       }
       if (parts.length === 0) {
-        setError(IS_MAC ? "需要至少一个修饰键（Control / ⌥ Option / Shift / ⌘ Cmd）" : "需要至少一个修饰键（Ctrl / Alt / Shift）");
+        onError?.(
+          IS_MAC
+            ? "需包含修饰键（Control / ⌥ Option / Shift / ⌘ Cmd）"
+            : "需包含修饰键（Ctrl / Alt / Shift）"
+        );
         return;
       }
-      setError("");
+      onError?.("");
       onChange([...parts, keyName].join("+"));
-      setRecording(false);
     };
-    document.addEventListener("keydown", onKey, true);
-    // 录制中点到输入框外的任何地方 = 取消录制（否则键盘一直被全局接管，必须先按 Esc）
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      setHeldMods(formatMods(e));
+    };
+
+    // 点到当前录制按钮之外的任何地方 = 取消录制（修复原实现点击另一输入框不退出的 Bug）
     const onMouseDown = (e: MouseEvent) => {
-      if (!(e.target instanceof HTMLInputElement)) {
-        setRecording(false);
-        setError("");
+      if (!btnRef.current?.contains(e.target as Node)) {
+        onError?.("");
+        onCancel();
       }
     };
+
+    document.addEventListener("keydown", onKeyDown, true);
+    document.addEventListener("keyup", onKeyUp, true);
     document.addEventListener("mousedown", onMouseDown, true);
     return () => {
-      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("keydown", onKeyDown, true);
+      document.removeEventListener("keyup", onKeyUp, true);
       document.removeEventListener("mousedown", onMouseDown, true);
     };
-  }, [recording]);
+  }, [recording, onCancel, onChange, onError]);
+
+  const cls = [
+    s.btn,
+    recording ? s.recording : "",
+    !recording && conflict ? s.conflict : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const label = recording
+    ? heldMods.length > 0
+      ? `${displayHotkey(heldMods.join("+"))} + …`
+      : "请按组合键…"
+    : displayHotkey(value);
 
   return (
-    <>
-      <input
-        className={recording ? `${s.input} ${s.recording}` : s.input}
-        readOnly
-        value={recording ? "" : displayHotkey(value)}
-        placeholder={recording ? "按下新的组合键（Esc 取消）" : ""}
-        onClick={() => setRecording(true)}
-      />
-      {error && <div className="field-error">{error}</div>}
-    </>
+    <button
+      ref={btnRef}
+      type="button"
+      className={cls}
+      disabled={disabled}
+      title={recording ? "按下新组合键，按 Esc 取消" : "点击修改快捷键"}
+      onClick={() => {
+        if (recording) {
+          onError?.("");
+          onCancel();
+        } else {
+          onStart();
+        }
+      }}
+    >
+      {label}
+    </button>
   );
 }

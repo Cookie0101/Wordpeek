@@ -243,6 +243,7 @@ export default function Popup() {
 
     setup();
     return () => {
+      disposed = true;
       unlistenSelection?.();
       unlistenShot?.();
       unlistenResized?.();
@@ -268,6 +269,18 @@ export default function Popup() {
 
   // 收起轮询：visible ∧ ¬cursorInCard ∧ (blur 语义 ∨ 全局点击语义)，见 §5.1
   const { markShown } = useCardDismiss({ cardRef, onDismiss: hideAndReset });
+
+  // 按 Esc 快速收起翻译卡片（输入框内同样生效）
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        hideAndReset();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, [hideAndReset]);
 
   // 点击同义词/词形变化：弹窗内继续查词不重新定位；seq 计数丢弃慢的旧请求
   const lookup = async (w: string) => {

@@ -131,7 +131,7 @@ pub(crate) fn start_selection_dot(app: &AppHandle) {
                     super::dot::DOT_EXPANDED.store(true, Ordering::Relaxed);
                     let _ = worker.emit(
                         "dot-state",
-                        super::dot::DotState { near: true, guide: false },
+                        super::dot::DotState { near: true, guide: false, hotkey: String::new() },
                     );
                 }
                 // 移开：收回小点，重启无交互计时
@@ -139,7 +139,7 @@ pub(crate) fn start_selection_dot(app: &AppHandle) {
                     super::dot::DOT_EXPANDED.store(false, Ordering::Relaxed);
                     let _ = worker.emit(
                         "dot-state",
-                        super::dot::DotState { near: false, guide: false },
+                        super::dot::DotState { near: false, guide: false, hotkey: String::new() },
                     );
                     arm_dot_timeout(&worker);
                 }

@@ -33,3 +33,33 @@ export function saveSettingsSection(section: string) {
 export function saveTheme(theme: "system" | "light" | "dark") {
   return invoke("save_theme", { theme });
 }
+
+/** 设置页直接开关划词轻提示（同步托盘与小点显隐） */
+export function setSelectionDot(enabled: boolean) {
+  return invoke("set_selection_dot", { enabled });
+}
+
+/** 获取最近一次注册失败的快捷键列表（可能被其他程序占用） */
+export function getFailedHotkeys() {
+  return invoke<string[]>("get_failed_hotkeys");
+}
+
+/** 录制快捷键前临时暂停全局热键，避免按到现有热键触发功能 */
+export function pauseHotkeys() {
+  return invoke("pause_hotkeys");
+}
+
+/** 取消录制或离开录制态时恢复当前配置的全局热键 */
+export function resumeHotkeys() {
+  return invoke("resume_hotkeys");
+}
+
+/** 查询当前是否已开启开机自启（Windows 读注册表 Run，macOS 查 LaunchAgent） */
+export function getAutostart() {
+  return invoke<boolean>("get_autostart");
+}
+
+/** 开启或关闭开机自启，返回生效后的真实状态 */
+export function setAutostart(enabled: boolean) {
+  return invoke<boolean>("set_autostart", { enabled });
+}

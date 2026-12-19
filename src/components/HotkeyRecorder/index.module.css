@@ -1,14 +1,47 @@
-/* 快捷键输入框：等宽字体更像「按键」；.field input 的 `font: inherit` 会盖掉这里，
-   所以必须 !important（含字型的短写不能用）*/
-.input {
-  font-family: var(--font-mono) !important;
+/* 紧凑的键帽风格快捷键录制按钮 */
+.btn {
+  flex: 0 0 auto;
+  min-width: 112px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--paper-raised);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--t-small);
+  font-weight: 500;
   letter-spacing: 0.01em;
+  text-align: center;
+  white-space: nowrap;
   cursor: pointer;
+  transition:
+    border-color var(--dur) var(--ease),
+    background-color var(--dur) var(--ease),
+    color var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease);
 }
 
-/* 快捷键录制中：输入框高亮 */
+.btn:hover:not(:disabled) {
+  border-color: var(--accent-line);
+  background: var(--accent-wash);
+  color: var(--accent);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 录制中：蓝框 + 光晕脉冲感，提示正在监听键盘 */
 .recording {
-  border-color: var(--accent) !important;
+  border-color: var(--accent);
+  background: var(--accent-wash);
+  color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-wash);
-  color: var(--ink-3);
+}
+
+/* 注册失败/被占用态：红框醒目提醒 */
+.conflict {
+  border-color: var(--danger);
+  color: var(--danger);
 }

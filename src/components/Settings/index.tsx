@@ -12,7 +12,7 @@ import s from "./index.module.css";
 
 const SECTIONS: { id: SettingsSection; label: string }[] = [
   { id: "translate", label: "翻译源" },
-  { id: "hotkey", label: "快捷键" },
+  { id: "hotkey", label: "常规与快捷键" },
   ...(IS_MAC ? [{ id: "perm" as const, label: "系统权限" }] : []),
   { id: "about", label: "关于" },
 ];
@@ -64,19 +64,6 @@ export default function SettingsPage() {
           {/* 常驻不卸载：切 tab 回来时更新检查/下载进度仍在（下载中切走再回来不重置） */}
           <div hidden={section !== "about"}>
             <AboutTab />
-          </div>
-
-          <div className={s.footer}>
-            {/* 翻译页的提示在各自手风琴的保存行里，底栏只剩快捷键页在用 */}
-            {section === "hotkey" && (
-              <>
-                {f.saveError && <span className={s.saveError}>{f.saveError}</span>}
-                {f.saved && !f.saveError && <span className={s.savedTip}>已保存</span>}
-                <button className={s.saveBtn} onClick={f.saveGeneral}>
-                  保存
-                </button>
-              </>
-            )}
           </div>
         </div>
       </div>

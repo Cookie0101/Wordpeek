@@ -410,6 +410,33 @@ pub(crate) fn toggle_selection_dot(app: &AppHandle) {
         if enabled { "划词轻提示已开启" } else { "划词轻提示已关闭" },
     );
     crate::tray::refresh_dot_item(app, enabled);
+    let _ = app.emit("selection-dot-changed", enabled);
+}
+
+/// 设置页直接开关划词轻提示：即时落盘、同步托盘勾选与小点显隐
+#[tauri::command]
+pub fn set_selection_dot(
+    app: AppHandle,
+    state: State<SharedConfig>,
+    enabled: bool,
+) -> Result<(), String> {
+    let path = config_path(&app).ok_or("无法定位配置目录")?;
+    let _write = CONFIG_WRITE.lock();
+    let snapshot = {
+        let mut guard = state.lock();
+        if guard.selection_dot == enabled {
+            return Ok(());
+        }
+        guard.selection_dot = enabled;
+        guard.clone()
+    };
+    write_config(&path, &snapshot)?;
+    if !enabled {
+        crate::selection::dot::hide_selection_dot(&app);
+    }
+    crate::tray::refresh_dot_item(&app, enabled);
+    let _ = app.emit("selection-dot-changed", enabled);
+    Ok(())
 }
 
 /// 语言方向检测：按「中文词数 vs 英文词数」加权判定主体语言（中文词 ≈2 汉字、英文词 5~6 字母，

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { resolveState } from "../../lib/dotState";
+import { displayHotkey } from "../HotkeyRecorder";
 import logo from "../../assets/logo.png";
 import s from "./index.module.css";
 
@@ -12,10 +13,12 @@ import s from "./index.module.css";
 export default function SelectionIcon() {
   const [near, setNear] = useState(false);
   const [guide, setGuide] = useState(false);
+  const [hotkey, setHotkey] = useState("");
   useEffect(() => {
-    const un = listen<{ near: boolean; guide: boolean }>("dot-state", (e) => {
+    const un = listen<{ near: boolean; guide: boolean; hotkey?: string }>("dot-state", (e) => {
       setNear(e.payload.near);
       setGuide(e.payload.guide);
+      if (e.payload.hotkey) setHotkey(e.payload.hotkey);
     });
     return () => {
       un.then((f) => f());
@@ -36,7 +39,11 @@ export default function SelectionIcon() {
       >
         <img src={logo} className={s.logo} alt="" draggable={false} />
       </button>
-      {guide && <div className={s.guide}>靠近小点翻译，或按快捷键</div>}
+      {guide && (
+        <div className={s.guide}>
+          靠近小点翻译，或按 {hotkey ? displayHotkey(hotkey) : "快捷键"}
+        </div>
+      )}
     </>
   );
 }

@@ -26,11 +26,12 @@ pub(crate) static DOT_EXPANDED: AtomicBool = AtomicBool::new(false);
 /// 纪元已变就让位——防「展开又移开后，show 时的旧定时器提前把小点收掉」
 pub(crate) static DOT_TIMER_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// dot-state 事件载荷：near=光标在 proximity 盒内（展开/收回），guide=本次展示带引导气泡
+/// dot-state 事件载荷：near=光标在 proximity 盒内（展开/收回），guide=本次展示带引导气泡，hotkey=当前划词快捷键
 #[derive(serde::Serialize, Clone)]
 pub(crate) struct DotState {
     pub near: bool,
     pub guide: bool,
+    pub hotkey: String,
 }
 
 pub(crate) fn hide_selection_dot(app: &AppHandle) {
@@ -47,15 +48,16 @@ pub(crate) fn hide_selection_dot(app: &AppHandle) {
 /// 之后永不再弹；非引导态恢复常驻尺寸
 pub(crate) fn show_selection_dot(app: &AppHandle, text: String, ax: i32, ay: i32) {
     app.state::<SessionManager>().set_dot_text(Some(text));
-    let guide = {
-        let already = app
-            .state::<parking_lot::Mutex<crate::translate::AppConfig>>()
-            .lock()
-            .dot_guide_shown;
+    let (guide, hotkey) = {
+        let state = app.state::<parking_lot::Mutex<crate::translate::AppConfig>>();
+        let (already, hk) = {
+            let cfg = state.lock();
+            (cfg.dot_guide_shown, cfg.hotkey.clone())
+        };
         if !already {
             crate::translate::with_config_write(app, |c| c.dot_guide_shown = true);
         }
-        !already
+        (!already, hk)
     };
     let inner = app.clone();
     let _ = app.run_on_main_thread(move || {
@@ -87,7 +89,7 @@ pub(crate) fn show_selection_dot(app: &AppHandle, text: String, ax: i32, ay: i32
         let shown = win.show();
         let _ = inner.emit(
             "dot-state",
-            DotState { near: false, guide },
+            DotState { near: false, guide, hotkey },
         );
         crate::platform::debug_log(&format!(
             "[dot] show guide={guide} ({x},{y}) size={outer:?} set_position={moved:?} show={shown:?}"
