@@ -2,9 +2,15 @@
 
 **极简** 开箱即用，配置极少，在任意窗口选中单词，弹出翻译卡片自动翻译。
 
-![](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-blue) ![](https://img.shields.io/badge/license-MIT-green) [![](https://img.shields.io/github/stars/mrzym99/Wordpeek?style=flat&label=star)](https://github.com/mrzym99/Wordpeek/stargazers)
+![](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-blue) ![](https://img.shields.io/badge/license-MIT-green) [![](https://img.shields.io/github/stars/Cookie0101/Wordpeek?style=flat&label=star)](https://github.com/Cookie0101/Wordpeek/stargazers)
 
-> 如果 Wordpeek 对你确实有帮助，欢迎在右上角点个 ⭐ **Star** —— 希望能让更多人找到它。
+> [!IMPORTANT]
+> **Fork 维护说明**
+> 本仓库基于上游项目 [mrzym99/Wordpeek](https://github.com/mrzym99/Wordpeek) Fork 并由 [Cookie0101](https://github.com/Cookie0101) 独立维护与二次开发。
+>
+> - 本版本包含自定义调整与更新，与原版可能存在差异。
+> - 使用本仓库构建/发布的版本时如遇到 Bug 或问题，请**直接在本仓库 [Issues](../../issues) 反馈，切勿前往原仓库或原作者交流群反馈本分支的问题**，以免打扰原作者。
+> - 如需原版 Wordpeek，请前往上游仓库 [mrzym99/Wordpeek](https://github.com/mrzym99/Wordpeek)。
 
 ## 演示
 
@@ -76,10 +82,9 @@ npm install
 npm run tauri build
 ```
 
-## 交流
-有什么bug、建议或想法，欢迎在 [Issues](../../issues) 里提交，也可以加入交流群讨论。
-
-qq群：[Wordpeek交流群](https://qm.qq.com/q/ysfZ1h0KfQ)
+## 反馈与致谢
+- 本分支的 Bug、建议或使用问题，请直接在本仓库 [Issues](../../issues) 提交（请勿向原项目反馈本 Fork 的问题）。
+- 感谢原作者 [mrzym99](https://github.com/mrzym99) 开源了优秀的 [Wordpeek](https://github.com/mrzym99/Wordpeek) 项目。
 
 ## 许可证
 

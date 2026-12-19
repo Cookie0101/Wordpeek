@@ -4,7 +4,7 @@
 
 ### Issue tracker
 
-Issues live in GitHub Issues (mrzym99/Wordpeek, via gh CLI). See `docs/agents/issue-tracker.md`.
+Issues live in GitHub Issues (Cookie0101/Wordpeek, via gh CLI). See `docs/agents/issue-tracker.md`.
 
 ### Domain docs
 

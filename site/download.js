@@ -6,7 +6,7 @@
 (function () {
   "use strict";
 
-  var API = "https://api.github.com/repos/mrzym99/Wordpeek/releases/latest";
+  var API = "https://api.github.com/repos/Cookie0101/Wordpeek/releases/latest";
   var CACHE_KEY = "wordpeek:latest-release";
   var CACHE_MS = 30 * 60 * 1000; // 30 分钟内复用，避免每次刷新都打 API
 
@@ -34,7 +34,7 @@
       var asset = pickAsset(assets, btn.getAttribute("data-download"));
       if (!asset || !asset.browser_download_url) return;
       // 只接受本仓库的 release 资产，接口异常时不会把用户带去别处
-      if (!/^https:\/\/github\.com\/mrzym99\/Wordpeek\/releases\/download\//.test(asset.browser_download_url)) {
+      if (!/^https:\/\/github\.com\/Cookie0101\/Wordpeek\/releases\/download\//.test(asset.browser_download_url)) {
         return;
       }
       btn.href = asset.browser_download_url;

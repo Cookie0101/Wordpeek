@@ -165,7 +165,7 @@ export default function AboutTab() {
       {/* 开源入口：合并原「其他」页的 Star / Issue，去掉推荐语文案 */}
       <div className={s.updateTip}>
         <span className={s.tipText}>
-          <code>mrzym99/Wordpeek</code>
+          <code>Cookie0101/Wordpeek</code>
         </span>
         <div className={s.tipActions}>
           <button className={s.updateBtn} onClick={() => openUrl(REPO_URL).catch(() => {})}>

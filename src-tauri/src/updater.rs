@@ -10,7 +10,7 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 /// 更新清单（与 tauri.conf.json 里 updater.endpoints 同一个地址）。
 /// 顶层 `version` 字段跟平台无关，macOS 只读它来比较版本号。
 const LATEST_JSON_URL: &str =
-    "https://github.com/mrzym99/Wordpeek/releases/latest/download/latest.json";
+    "https://github.com/Cookie0101/Wordpeek/releases/latest/download/latest.json";
 
 /// 已缓存的可用更新（启动 / 手动检查后写入）
 pub(crate) type UpdateState = parking_lot::Mutex<Option<Update>>;
