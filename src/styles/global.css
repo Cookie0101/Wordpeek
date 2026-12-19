@@ -40,11 +40,15 @@ body,
   --accent-line: #c9d5ff; /* 强调态描边（chip/输入 hover）：只做轮廓，不铺面 */
   --danger: #b3261e; /* 6.5:1 */
 
-  /* Inter / Newsreader 装了就用（离线应用不引外链字体），没装落到系统里最接近的那一档 */
-  --font-ui: "Inter", "Segoe UI Variable Text", "Segoe UI", -apple-system, "PingFang SC",
-    "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
-  --font-read: "Newsreader", ui-serif, "New York", Georgia, "Songti SC", "SimSun", serif;
-  --font-mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+  /* Google 现代字体体系：离线内置 Roboto Variable（含完整 IPA 音标）+ Roboto Mono Variable；
+     中文优先 Google Noto Sans SC / 思源黑体，系统未装时回落到苹方 / 微软雅黑 UI */
+  --font-ui: "Roboto Variable", "Roboto", "Google Sans", "Noto Sans SC", "Source Han Sans SC",
+    "HarmonyOS Sans SC", "PingFang SC", "Segoe UI Variable Text", "Microsoft YaHei UI",
+    "Microsoft YaHei", sans-serif;
+  --font-read: "Roboto Variable", "Roboto", "Google Sans", "Noto Sans SC", "Source Han Sans SC",
+    "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --font-mono: "Roboto Mono Variable", "Roboto Mono", "JetBrains Mono", "Cascadia Code",
+    "SF Mono", Menlo, Consolas, ui-monospace, monospace;
 
   --t-head: 21px;
   --t-lead: 15px;
@@ -117,6 +121,7 @@ body,
 .card,
 .layout {
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 /* macOS 无边框透明窗系统不给圆角（Windows 交给 DWM），只能自己画；
@@ -178,12 +183,12 @@ html:not(.is-capped) .card-body::-webkit-scrollbar {
   gap: 10px;
   margin-bottom: 8px;
 }
-/* 词头：衬线，宽度随内容收缩（field-sizing 需要较新内核） */
+/* 词头：现代无衬线加粗，宽度随内容收缩（field-sizing 需要较新内核） */
 .word-big {
   font-family: var(--font-read);
   font-size: var(--t-head);
-  font-weight: 500;
-  letter-spacing: -0.02em;
+  font-weight: 600;
+  letter-spacing: -0.015em;
   color: var(--ink);
   line-height: 1.25;
   background: transparent;
@@ -192,6 +197,11 @@ html:not(.is-capped) .card-body::-webkit-scrollbar {
   padding: 0;
   max-width: 100%;
   field-sizing: content;
+  cursor: text;
+  transition: box-shadow var(--dur) var(--ease);
+}
+.word-big:hover {
+  box-shadow: inset 0 -1px 0 var(--line-strong);
 }
 .word-big:focus {
   box-shadow: inset 0 -1.5px 0 var(--accent);
