@@ -12,9 +12,13 @@ const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
 /** 本窗口此刻生效的设置档，跟随判断以它为准（main.tsx 的模块变量不会随设置页点选更新） */
 let applied: Theme = "system";
 
+function isTransparentOverlay() {
+  return document.documentElement.dataset.transparent === "true";
+}
+
 function setDomTheme(dark: boolean) {
   document.documentElement.dataset.theme = dark ? "dark" : "light";
-  syncCaption();
+  if (!isTransparentOverlay()) syncCaption();
 }
 
 /** 系统标题栏跟窗口 body 同色：Win11 默认按壁纸给标题栏上 Mica 色，跟外壳差一截。
@@ -33,6 +37,9 @@ export function applyTheme(theme: Theme) {
   setDomTheme(dark);
   // index.html 的内联脚本读这个值，深色系统下首屏不会先闪一下浅色
   localStorage.setItem("wordpeek-theme", theme);
+  // 透明浮层小窗（icon/screenshot/hud）无标题栏，在 Windows 上调 setTheme 会触发 DWM 帧重绘，
+  // 容易把透明表面冲成黑矩形，直接跳过原生主题同步
+  if (isTransparentOverlay()) return;
   // 只有强制亮/暗才把原生标题栏钉在具体值上；跟随系统必须传 null。
   // Windows 上传具体值会让 tao 记下 preferred_theme=Some(..)，之后系统深浅色
   // 切换的 WM_SETTINGCHANGE 被直接吞掉，WebView2 的 prefers-color-scheme 冻死

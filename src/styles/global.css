@@ -12,6 +12,15 @@ body,
   user-select: none;
 }
 
+/* 透明无边框浮层窗（划词小点 / 截图遮罩 / HUD）：
+   Windows WebView2 在 :root 设 color-scheme: dark 时会把透明画布冲成实心黑矩形，必须强制 normal + transparent */
+:root[data-transparent="true"],
+:root[data-transparent="true"] body,
+:root[data-transparent="true"] #root {
+  color-scheme: normal !important;
+  background: transparent !important;
+}
+
 /* #root 自成 BFC：拦住子元素 margin 塌缩穿透到文档层 */
 #root {
   display: flow-root;

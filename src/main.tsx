@@ -9,6 +9,11 @@ import "./styles/global.css";
 // 四个窗口共用这一份页面：主题在这里统一落地，页面组件不必各自处理
 // 设置/输入窗口在 macOS 上自绘标题栏（Rust 侧 TitleBarStyle::Overlay），CSS 靠 data-os 决定要不要让出头部
 if (navigator.userAgent.includes("Mac")) document.documentElement.dataset.os = "mac";
+// 透明浮层小窗（划词小点/截图遮罩/HUD）：禁止 color-scheme: dark 导致 Windows WebView2 透明背景变黑矩形
+const currentPage = new URLSearchParams(window.location.search).get("page");
+if (currentPage === "icon" || currentPage === "screenshot" || currentPage === "hud") {
+  document.documentElement.dataset.transparent = "true";
+}
 let theme: Theme = "system";
 const syncTheme = () =>
   invoke<{ theme?: Theme }>("get_config")

@@ -67,12 +67,22 @@ pub(crate) fn show_selection_dot(app: &AppHandle, text: String, ax: i32, ay: i32
             crate::platform::debug_log("[dot] 找不到预建的 icon 窗口");
             return;
         };
-        let size = if guide {
-            tauri::LogicalSize::new(220.0, 78.0)
-        } else {
-            tauri::LogicalSize::new(84.0, 44.0)
-        };
-        let _ = win.set_size(size);
+        // 常驻尺寸与 tauri.conf.json / tauri.windows.conf.json 统一为 36×36；
+        // 仅在目标尺寸真正变化（如引导态 240×78 ↔ 常态 36×36）时才调 set_size，
+        // 避免 Windows 透明 WebView2 在隐藏态反复 resize 后立刻 show 露出一帧/常驻黑矩形框
+        let (want_w, want_h) = if guide { (240.0, 78.0) } else { (36.0, 36.0) };
+        let scale = win.scale_factor().unwrap_or(1.0);
+        let need_resize = win
+            .inner_size()
+            .map(|cur| {
+                let cw = cur.width as f64 / scale;
+                let ch = cur.height as f64 / scale;
+                (cw - want_w).abs() > 1.0 || (ch - want_h).abs() > 1.0
+            })
+            .unwrap_or(true);
+        if need_resize {
+            let _ = win.set_size(tauri::LogicalSize::new(want_w, want_h));
+        }
         let (x, y) = crate::geometry::clamp_to_screen(&inner, "icon", ax + 8, ay + 12);
         let moved = win.set_position(tauri::PhysicalPosition::new(x, y));
         let outer = win.outer_size();
@@ -81,7 +91,6 @@ pub(crate) fn show_selection_dot(app: &AppHandle, text: String, ax: i32, ay: i32
         }
         // chip 在窗口内的逻辑偏移 (2,2)：静止态 16×16、展开态 28×28（同左上角，见 SelectionIcon
         // 样式），按 scale 换算成物理像素
-        let scale = win.scale_factor().unwrap_or(1.0);
         let chip_xy = (2.0 * scale).round() as i32;
         let chip_w = (16.0 * scale).round() as u32;
         let chip_w_expanded = (28.0 * scale).round() as u32;

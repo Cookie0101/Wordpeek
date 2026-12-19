@@ -709,29 +709,57 @@ pub fn foreground_pid() -> Option<i32> {
     }
 }
 
-/// 单次 UIA 选区读取，用门面的统一四态（语义与拉黑规则见 platform::SelectionRead）
+/// 单次 UIA 选区读取，用门面的统一四态（语义与拉黑规则见 platform::SelectionRead）。
+/// 划选整句拖到行尾空白或跨行元素时，ElementFromPoint 常落在不含 TextPattern 的容器子节点上，
+/// 沿 UIA 祖先链向上最多找 8 层即可命中挂有完整文档选区的 Document/Pane 元素
 unsafe fn selection_of(automation: &IUIAutomation) -> super::SelectionRead {
-    let mut focus_result = None;
+    let mut best_non_text: Option<SelectionRead> = None;
+
+    let mut try_chain = |start: windows::Win32::UI::Accessibility::IUIAutomationElement| -> Option<SelectionRead> {
+        if let Some(r) = selection_via_text_pattern(&start) {
+            if matches!(r, SelectionRead::Text(_)) {
+                return Some(r);
+            }
+            if best_non_text.is_none() {
+                best_non_text = Some(r);
+            }
+        }
+        let Ok(walker) = automation.ControlViewWalker() else {
+            return None;
+        };
+        let mut cur = start;
+        for _ in 0..8 {
+            let Ok(parent) = walker.GetParentElement(&cur) else {
+                break;
+            };
+            if let Some(r) = selection_via_text_pattern(&parent) {
+                if matches!(r, SelectionRead::Text(_)) {
+                    return Some(r);
+                }
+                if best_non_text.is_none() {
+                    best_non_text = Some(r);
+                }
+            }
+            cur = parent;
+        }
+        None
+    };
+
     if let Ok(element) = automation.GetFocusedElement() {
-        focus_result = unsafe { selection_via_text_pattern(&element) };
-        if matches!(focus_result, Some(SelectionRead::Text(_))) {
-            return focus_result.unwrap();
+        if let Some(found) = try_chain(element) {
+            return found;
         }
     }
-    // 焦点元素没有 TextPattern，或者焦点停在空输入框（返回 NoSelection）：
-    // 聊天/编辑类网页（DeepSeek、ChatGPT、Slack…）键盘焦点常驻输入框，用户鼠标划选上方正文时
-    // 输入框自身选区为空。继续试光标下的元素——选区就在那，命中 Text 直接返回
+    // 焦点元素未读到选区（无 TextPattern 或焦点停在空输入框）：再试光标下元素及其祖先链
     let mut pt = POINT { x: 0, y: 0 };
     if GetCursorPos(&mut pt).is_ok() {
         if let Ok(el) = automation.ElementFromPoint(pt) {
-            if let Some(r) = unsafe { selection_via_text_pattern(&el) } {
-                if matches!(r, SelectionRead::Text(_)) || focus_result.is_none() {
-                    return r;
-                }
+            if let Some(found) = try_chain(el) {
+                return found;
             }
         }
     }
-    focus_result.unwrap_or(SelectionRead::NoTextPattern)
+    best_non_text.unwrap_or(SelectionRead::NoTextPattern)
 }
 
 /// 元素的 TextPattern 选区文本：拿不到 TextPattern 返 None（=此元素不支持，由调用方决定

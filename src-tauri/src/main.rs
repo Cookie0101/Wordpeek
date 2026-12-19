@@ -138,12 +138,13 @@ fn main() {
             app.manage(screenshot::ScreenshotState::default());
             app.manage(selection::SessionManager::default());
             
-            // 图标/截图遮罩关掉 Win11 系统圆角（贴边、不要投影）。
-            // 主弹窗和输入窗都**不**关：保留 DWM 默认的 8px 圆角 + 系统投影，那是原生观感的来源
+            // 图标/截图遮罩关掉 Win11 系统圆角（贴边、不要投影），并显式锁死 WebView2 透明背景（0,0,0,0）
+            // 防止深色主题或窗口缩放时透明表面退化成黑矩形框
             #[cfg(windows)]
             for label in ["icon", "screenshot"] {
                 if let Some(win) = app.get_webview_window(label) {
                     platform::disable_rounding(&win);
+                    let _ = win.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
                 }
             }
 

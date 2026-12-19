@@ -170,7 +170,12 @@ fn spawn_or_show_window(
                 .hidden_title(true);
         }
         match builder.build() {
-            Ok(win) => center_window(&win),
+            Ok(win) => {
+                if borderless {
+                    let _ = win.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
+                }
+                center_window(&win);
+            }
             Err(e) => eprintln!("[{owned_label}] 创建窗口失败: {e}"),
         }
     });

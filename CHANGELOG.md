@@ -13,6 +13,8 @@
 - **Windows 调试日志轮转**：统一使用 1MB 上限的 `platform::debug_log`，消除 `%TEMP%\wp-sel.log` 无上限增长。
 
 ### 划词、输入、截图与翻译优化
+- **根治划词小点出现「黑矩形框」**：为 `icon / screenshot / hud` 透明浮层页禁用深色主题的 `color-scheme: dark` 与原生 `setTheme` 帧重绘，显式锁定 WebView2 透明背景 `(0,0,0,0)`；统一小点窗口常驻尺寸为紧凑的 `36×36`（原 `84×44` 与 Windows 侧 `40×40` 冲突导致每次显示前都强行 `set_size` 触发未合成黑底），仅在尺寸变化时才调 `set_size`。
+- **修复划中句子不出右下角小点**：Windows UIA 选区读取新增沿 `ControlViewWalker` 向上遍历 8 层祖先节点查找 `TextPattern`（解决拖选长句松手落在行尾空白或容器节点时漏读）；静置漂移阈值由 `10px` 放宽至 `28px`（解决高 DPI 下拖选长句松手惯性滑行误取消）。
 - **划词小点可靠性提升**：信号通道扩容防丢 `Up/Down/Far`；隐藏时复位 `CURSOR_NEAR/DOT_EXPANDED`；静置检测引入 `SETTLE_GEN` 防并发踩踏；修复聊天/文档网页焦点停在底部输入框时划选正文被误杀；扩充常见 Electron/浏览器白名单。
 - **自定义热键复制安全**：`inject_copy` 释放 `Alt/Shift/Meta` 防止带 `Shift` 热键变成 `Ctrl+Shift+C`，且无条件释放 `Control` 杜绝卡键。
 - **中文输入法（IME）防误触**：输入翻译框、截图编辑框和单词标题框按回车时检查 `isComposing`，拼音上屏不再误触发翻译；支持 `Ctrl/Cmd+Enter`。
