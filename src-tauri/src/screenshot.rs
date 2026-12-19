@@ -43,13 +43,21 @@ static TRIGGER_AT: parking_lot::Mutex<Option<std::time::Instant>> = parking_lot:
 
 /// 截图翻译触发：抓触发瞬间的快照供裁剪，遮罩抓完立刻显示（定格画面随后补上）
 pub(crate) fn handle_screenshot_trigger(app: &AppHandle) {
-    // 连按热键：上一场截图还开着时直接忽略，否则两个会话抢同一扇遮罩窗
+    // 连按热键：若上一场会话仍在正常显示则忽略；若遮罩已隐藏且会话快照为空（前端异常未调 cancel），
+    // 则判定为卡死残留并自动复位，避免 Alt+S 永久失灵
     if SCREENSHOT_IN_PROGRESS
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         .is_err()
     {
-        println!("[screenshot] 上一场截图仍在进行，忽略本次触发");
-        return;
+        let overlay_visible = app
+            .get_webview_window("screenshot")
+            .is_some_and(|w| w.is_visible().unwrap_or(false));
+        let has_session = app.state::<ScreenshotState>().0.lock().screen.is_some();
+        if overlay_visible || has_session {
+            println!("[screenshot] 上一场截图仍在进行，忽略本次触发");
+            return;
+        }
+        eprintln!("[screenshot] 检测到异常残留锁，自动复位后重新启动截图");
     }
     println!("[screenshot] triggered");
     *TRIGGER_AT.lock() = Some(std::time::Instant::now());
@@ -84,8 +92,8 @@ fn open_session(app: &AppHandle) -> bool {
             return false; // 让系统框单独说话；用户下次触发时再给应用卡片
         }
     }
-    // 抓屏前先藏自家窗口：否则设置窗/结果卡片会被拍进截图，且新遮罩弹出时旧卡片还压在屏幕上
-    // 设置窗直接关掉：既不会被拍进截图，也不会因 App 激活被带到卡片下面（用完即弃的窗口）
+    // 抓屏前刷新 macOS 屏幕缓存并藏自家窗口：否则设置窗/结果卡片会被拍进截图
+    crate::platform::refresh_screens(app);
     crate::windows::close_settings(app);
     let main_was_visible = hide_window(app, "main");
     // 抓屏失败/找不到遮罩窗时要恢复刚才藏掉的主窗，否则卡片凭空消失
@@ -126,8 +134,12 @@ fn open_session(app: &AppHandle) -> bool {
         session.main_was_visible = main_was_visible;
     }
 
-    // 抓完立刻显示遮罩：定格图的编码+下发还要小几百毫秒，等它只会让热键「按了没反应」。
-    // 遮罩自己有暗底和十字光标，先显示的就是「屏幕变暗」，定格画面随后替换上来
+    // 抓完立刻显示遮罩并先下发虚拟屏物理尺寸（供混合 DPI 多屏准确换算裁剪坐标）
+    let _ = app.emit_to(
+        "screenshot",
+        "screenshot-meta",
+        serde_json::json!({ "width": sw, "height": sh }),
+    );
     show_overlay(app);
     let shown = trigger.map(|t| t.elapsed()).unwrap_or_default();
 
@@ -169,7 +181,7 @@ fn open_session(app: &AppHandle) -> bool {
         let _ = app.emit_to(
             "screenshot",
             "screenshot-start",
-            serde_json::json!({ "image": frozen }),
+            serde_json::json!({ "image": frozen, "width": sw, "height": sh }),
         );
     }
     true
@@ -201,6 +213,10 @@ fn show_overlay(app: &AppHandle) {
         let mut stable = 0;
         for _ in 0..30 {
             std::thread::sleep(std::time::Duration::from_millis(20));
+            // 用户中途取消/完成：遮罩已隐藏就立刻退出，不再后台反复 resize
+            if !win.is_visible().unwrap_or(false) {
+                break;
+            }
             let ok_size = win
                 .outer_size()
                 .map(|s| s.width == sw && s.height == sh)

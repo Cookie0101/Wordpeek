@@ -14,15 +14,35 @@ export default function ScreenshotPage() {
   const dragging = useRef(false);
   // 松手已交给 finish（后端会隐藏本窗口，隐藏引发的 blur 不是用户取消），此时 blur 不再 cancel
   const finished = useRef(false);
+  // 会话序号：快速按 Alt+S 后立刻按 Esc 取消时，拦截晚到的 img.decode() 不把旧图写回 state
+  const sessionSeq = useRef(0);
+  // 快照真实物理像素宽高（用于混合 DPI 多屏下按视口比例精确换算裁剪坐标）
+  const snapSize = useRef<{ w: number; h: number } | null>(null);
 
-  // screenshot-start：后端抓完屏就把遮罩显示了（暗底 + 十字），这里只负责把定格画面换上。
+  // screenshot-meta / screenshot-start：记录快照物理尺寸并把定格画面换上。
   // 不碰 sel/dragging：用户可能已经开始拖框了，重置会把选区打断
   useEffect(() => {
     let disposed = false;
-    let unlisten: (() => void) | undefined;
-    listen("screenshot-start", async (e) => {
-      const image = (e.payload as { image?: string }).image ?? "";
+    let unlistenMeta: (() => void) | undefined;
+    let unlistenStart: (() => void) | undefined;
+
+    listen<{ width?: number; height?: number }>("screenshot-meta", (e) => {
+      const { width, height } = e.payload;
+      if (width && height && width > 0 && height > 0) {
+        snapSize.current = { w: width, h: height };
+      }
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlistenMeta = fn;
+    });
+
+    listen<{ image?: string; width?: number; height?: number }>("screenshot-start", async (e) => {
+      const { image = "", width, height } = e.payload;
+      if (width && height && width > 0 && height > 0) {
+        snapSize.current = { w: width, h: height };
+      }
       if (!image) return;
+      const mySeq = sessionSeq.current;
       try {
         const img = new Image();
         img.src = image;
@@ -30,21 +50,26 @@ export default function ScreenshotPage() {
       } catch {
         // 解码失败就直接换：背景铺不上也只是保持暗罩，不会亮闪
       }
+      // 解码期间若会话已取消或结束，绝不把过期的旧图写回 state（防止下次截图闪旧图）
+      if (disposed || sessionSeq.current !== mySeq) return;
       flushSync(() => setFrozen(image));
     }).then((fn) => {
       if (disposed) fn(); // 晚到的订阅：立刻退订，不留泄漏
-      else unlisten = fn;
+      else unlistenStart = fn;
     });
+
     return () => {
       disposed = true;
-      unlisten?.();
+      unlistenMeta?.();
+      unlistenStart?.();
     };
   }, []);
 
   // ESC / 窗口失焦 → 取消本次截图会话（窗口隐藏后事件不会再触发）
   useEffect(() => {
-    // 会话结束即清掉上一轮画面：遮罩下次是「先显示、后补图」，留着旧图会先闪一帧上一轮的内容
+    // 会话结束即递增序号并清掉上一轮画面，拦截在途解码、避免下次闪旧图
     const reset = () => {
+      sessionSeq.current++;
       dragging.current = false;
       setSel(null);
       setFrozen("");
@@ -71,8 +96,6 @@ export default function ScreenshotPage() {
     };
   }, []);
 
-  const dpr = window.devicePixelRatio || 1;
-
   const onMouseDown = (e: React.MouseEvent) => {
     dragging.current = true;
     setSel({ x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY });
@@ -85,13 +108,20 @@ export default function ScreenshotPage() {
     if (!dragging.current || !sel) return;
     dragging.current = false;
     const s = sel;
+    sessionSeq.current++;
     setSel(null);
     setFrozen(""); // 会话结束，别把这一帧留到下一轮
-    // 物理像素 = CSS 像素 × devicePixelRatio，并归一化到左上原点
-    const x = Math.round(Math.min(s.x0, s.x1) * dpr);
-    const y = Math.round(Math.min(s.y0, s.y1) * dpr);
-    const w = Math.round(Math.abs(s.x1 - s.x0) * dpr);
-    const h = Math.round(Math.abs(s.y1 - s.y0) * dpr);
+    // 按「快照物理尺寸 / 视口 CSS 尺寸」换算物理像素：遮罩背景铺满 100%×100%，
+    // 混合 DPI 多屏（如主屏 150% + 副屏 100%）下比单一 devicePixelRatio 准确得多
+    const dpr = window.devicePixelRatio || 1;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const sx = snapSize.current && vw > 0 ? snapSize.current.w / vw : dpr;
+    const sy = snapSize.current && vh > 0 ? snapSize.current.h / vh : dpr;
+    const x = Math.round(Math.min(s.x0, s.x1) * sx);
+    const y = Math.round(Math.min(s.y0, s.y1) * sy);
+    const w = Math.round(Math.abs(s.x1 - s.x0) * sx);
+    const h = Math.round(Math.abs(s.y1 - s.y0) * sy);
     // 太小的选区视为误触，直接取消；否则交给后端裁剪（后端会隐藏本窗口）
     if (w < 8 || h < 8) {
       invoke("screenshot_cancel");
