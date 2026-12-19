@@ -7,7 +7,6 @@ import HotkeyTab from "./components/HotkeyTab";
 import ThemeIcons from "./components/ThemeIcons";
 import PermTab from "./components/PermTab";
 import AboutTab from "./components/AboutTab";
-import mascot from "../../assets/about-mascot.webp";
 import s from "./index.module.css";
 
 const SECTIONS: { id: SettingsSection; label: string }[] = [
@@ -55,9 +54,6 @@ export default function SettingsPage() {
 
       <div className={s.content}>
         <div className={s.card}>
-          {/* 右下角吉祥物：绝对定位在卡片底层，不吃鼠标事件，内容压在上面。
-              快捷键页表单铺满整卡，放了会压住输入框，所以那页不放 */}
-          {section !== "hotkey" && <img className={s.mascot} src={mascot} alt="" aria-hidden />}
           {section === "translate" && <TranslateTab f={f} />}
           {section === "hotkey" && <HotkeyTab f={f} />}
           {section === "perm" && IS_MAC && <PermTab />}

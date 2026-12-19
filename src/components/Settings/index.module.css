@@ -147,27 +147,6 @@
   text-align: right;
 }
 
-/* 每个页面右下角的吉祥物：贴卡片右下、不占布局，裁成圆、边缘软收。
-   内容在上层（.card > * 抬高 z-index），控件/文字压住它，只是角落的装饰 */
-.mascot {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  z-index: 0;
-  width: 240px;
-  height: 240px;
-  object-fit: cover;
-  object-position: center bottom;
-  pointer-events: none;
-  user-select: none;
-  opacity: 0.7;
-}
-/* 深色纸面上原图偏暗，提亮 + 提高不透明度，让它看得清但仍是角落底纹 */
-:root[data-theme="dark"] .mascot {
-  opacity: 0.6;
-  filter: brightness(1.25) saturate(1.08);
-}
-
 .aboutText p {
   margin: 0 0 8px;
   color: var(--ink-2);
