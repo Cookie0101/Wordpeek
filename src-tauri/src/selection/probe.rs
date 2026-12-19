@@ -34,6 +34,8 @@ pub(crate) const DOT_REPROBE_QUIET_MS: u64 = 400;
 
 /// 静置判定进行中（Settling 态）：move 回调据此检查漂移
 static SETTLE_ACTIVE: AtomicBool = AtomicBool::new(false);
+/// 静置判定对应的选区代次：防止早先静置线程醒来把后一轮的 SETTLE_ACTIVE 清掉
+static SETTLE_GEN: AtomicU64 = AtomicU64::new(0);
 /// 静置期间光标是否漂移超限（只置不清；start_settle 进入时重置）
 static SETTLE_DIRTY: AtomicBool = AtomicBool::new(false);
 /// 静置原点 = 松手点：漂移比较基准
@@ -62,8 +64,9 @@ fn dot_expired(now_ms: u64, shown_at_ms: u64, timeout_ms: u64) -> bool {
 /// 划词轻提示：鼠标松开后读一次系统选区（不碰剪贴板、不注入按键），有选中文字就在光标旁弹小点，
 /// 靠近/点一下走热键同一套翻译链路；读不到选区（终端、Electron 等不实现 AX/UIA 文本接口）就什么都不做
 pub(crate) fn start_selection_dot(app: &AppHandle) {
-    // 队列只留一个信号：钩子回调绝不做窗口操作（跨线程查询/ShowWindow 拖慢全系统鼠标且会被摘钩），hide 都在 worker 里做
-    let (tx, rx) = std::sync::mpsc::sync_channel::<Signal>(1);
+    // 队列留足余量（32）：钩子回调绝不做窗口操作（hide 都在 worker 里做），容量为 1 时
+    // Near/Far 与 Down/Up 容易互相顶掉导致漏弹小点或展开态卡死
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Signal>(32);
     let tx_down = tx.clone();
     let tx_move = tx.clone();
     let watch = platform::start_mouse_watch(
@@ -262,21 +265,25 @@ fn dot_gated() -> bool {
 /// 静置判定：松手起算 SETTLE_MS，到点复查三条件（漂移脏标记 / gen / 开关），
 /// 全过才弹小点。单次定时器非轮询——探测本身耗 120~360ms，多数情况到点即弹
 fn start_settle(worker: &AppHandle, text: String, t_up: u64, ux: i32, uy: i32, gen: u64) {
-    SETTLE_DIRTY.store(false, Ordering::Relaxed);
+    SETTLE_GEN.store(gen, Ordering::SeqCst);
+    SETTLE_DIRTY.store(false, Ordering::SeqCst);
     *SETTLE_ORIGIN.lock() = (ux, uy);
-    SETTLE_ACTIVE.store(true, Ordering::Relaxed);
+    SETTLE_ACTIVE.store(true, Ordering::SeqCst);
     let worker = worker.clone();
     std::thread::spawn(move || {
         let elapsed = now_ms().saturating_sub(t_up);
         let remain = SETTLE_MS.saturating_sub(elapsed).max(20);
         std::thread::sleep(std::time::Duration::from_millis(remain));
-        SETTLE_ACTIVE.store(false, Ordering::Relaxed);
+        // 只有仍属于当前这一轮静置时才关闭 SETTLE_ACTIVE，避免旧线程踩掉新一轮划词的漂移检测
+        if SETTLE_GEN.load(Ordering::SeqCst) == gen {
+            SETTLE_ACTIVE.store(false, Ordering::SeqCst);
+        }
         let enabled = worker
             .state::<parking_lot::Mutex<crate::translate::AppConfig>>()
             .lock()
             .selection_dot;
         let gen_now = worker.state::<SessionManager>().gen();
-        if !settle_passes(SETTLE_DIRTY.load(Ordering::Relaxed), gen, gen_now, enabled) {
+        if !settle_passes(SETTLE_DIRTY.load(Ordering::SeqCst), gen, gen_now, enabled) {
             crate::platform::debug_log("[settle] 静置判定未通过，不出点");
             return;
         }

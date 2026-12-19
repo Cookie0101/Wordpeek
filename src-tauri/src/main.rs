@@ -204,19 +204,26 @@ fn main() {
 
             tray::setup_tray(app)?;
 
-            // 启动提示：屏上 HUD 胶囊 1.2s 自动关，mac/Windows 同一套（原 Windows 系统 toast 驻留约 7s 且 mac 不支持）
-            let hud_handle = handle.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(800));
-                windows::show_hud(&hud_handle, "Wordpeek 已启动，划词翻译正在后台运行");
-            });
-
             let cfg = app
                 .state::<parking_lot::Mutex<translate::AppConfig>>()
                 .lock()
                 .clone();
-            hotkeys::register_hotkeys(&handle, &cfg);
-            // 启动时注册失败只打日志：窗口还没起来，无处展示；设置页保存时会二次注册并报错
+            let failed_hotkeys = hotkeys::register_hotkeys(&handle, &cfg);
+
+            // 启动提示：屏上 HUD 胶囊 1.2s 自动关；若有快捷键被其他程序占用则明确提醒用户去设置页修改
+            let hud_handle = handle.clone();
+            let startup_msg = if failed_hotkeys.is_empty() {
+                "Wordpeek 已启动，划词翻译正在后台运行".to_string()
+            } else {
+                format!(
+                    "Wordpeek 已启动，但快捷键 {} 被占用（点击托盘可修改）",
+                    failed_hotkeys.join("、")
+                )
+            };
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(800));
+                windows::show_hud(&hud_handle, &startup_msg);
+            });
 
             Ok(())
         })

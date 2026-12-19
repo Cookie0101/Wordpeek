@@ -38,6 +38,8 @@ pub(crate) fn hide_selection_dot(app: &AppHandle) {
     *DOT_RECT.lock() = None;
     *DOT_CHIP_RECT.lock() = None;
     *DOT_CHIP_EXPANDED_RECT.lock() = None;
+    CURSOR_NEAR.store(false, std::sync::atomic::Ordering::Relaxed);
+    DOT_EXPANDED.store(false, std::sync::atomic::Ordering::Relaxed);
     if let Some(win) = app.get_webview_window("icon") {
         let _ = win.hide();
     }

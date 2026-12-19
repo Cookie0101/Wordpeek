@@ -45,20 +45,25 @@ pub fn sanitize_stdio() {
     }
 }
 
-/// 注入「复制」按键：先松开物理按着的修饰键，否则 Ctrl+C 会被应用当成 Ctrl+Alt+C 拒绝复制。
-/// `app` 只为与 macOS 实现对齐（那边必须派发回主线程）。返回是否成功按下。
+/// 注入「复制」按键：先松开物理按着的修饰键（Alt/Shift/Meta），否则自定义带 Shift 的热键
+/// 会把 Ctrl+C 变成 Ctrl+Shift+C（浏览器里直接弹 DevTools）。无论中间哪一步失败，
+/// 按下的 Control 键都会无条件释放，防止卡键。
 pub fn inject_copy(_app: &tauri::AppHandle) -> bool {
     let Ok(mut enigo) = Enigo::new(&enigo::Settings::default()) else {
         return false;
     };
+    let _ = enigo.key(Key::Alt, Direction::Release);
+    let _ = enigo.key(Key::Shift, Direction::Release);
+    let _ = enigo.key(Key::Meta, Direction::Release);
     // C 用 Unicode('c') 而非 Key::C：Key::C 走 VK 路径（wScan=0），部分 App（Chromium、
     // IME 激活时）忽略无扫描码的注入键；Unicode 路径带 KEYEVENTF_SCANCODE，与真实键盘一致。
-    let ok = enigo.key(Key::Alt, Direction::Release).is_ok()
-        && enigo.key(Key::Control, Direction::Press).is_ok()
-        && enigo.key(Key::Unicode('c'), Direction::Click).is_ok()
-        && enigo.key(Key::Control, Direction::Release).is_ok();
+    if enigo.key(Key::Control, Direction::Press).is_err() {
+        return false;
+    }
+    let clicked = enigo.key(Key::Unicode('c'), Direction::Click).is_ok();
+    let released = enigo.key(Key::Control, Direction::Release).is_ok();
     std::thread::sleep(std::time::Duration::from_millis(20));
-    ok
+    clicked && released
 }
 
 /// 前台应用上下文一次性查询（热键兜底注入前的安全闸）。取不到信息一律按「允许」处理，
@@ -123,11 +128,27 @@ pub(crate) unsafe fn process_image_name(pid: u32) -> Option<String> {
 /// 几分钟就拆树）。树冷启动后的前几轮探测全是 NoTextPattern，60 秒内三振即被
 /// hopeless 拉黑——而拉黑 = 停止敲门 = 树永远重建不起来（死循环）。这类进程不记账
 pub(crate) fn is_chromium_browser(pid: i32) -> bool {
-    const CHROMIUM_BROWSERS: [&str; 5] = ["chrome.exe", "msedge.exe", "chromium.exe", "brave.exe", "opera.exe"];
+    const CHROMIUM_APPS: [&str; 15] = [
+        "chrome.exe",
+        "msedge.exe",
+        "chromium.exe",
+        "brave.exe",
+        "opera.exe",
+        "vivaldi.exe",
+        "arc.exe",
+        "code.exe",
+        "cursor.exe",
+        "obsidian.exe",
+        "notion.exe",
+        "slack.exe",
+        "discord.exe",
+        "feishu.exe",
+        "lark.exe",
+    ];
     let Some(name) = (unsafe { process_image_name(pid as u32) }) else {
         return false;
     };
-    CHROMIUM_BROWSERS.iter().any(|b| name.eq_ignore_ascii_case(b))
+    CHROMIUM_APPS.iter().any(|b| name.eq_ignore_ascii_case(b))
 }
 
 /// 目标进程是否以管理员运行（UIPI 会拒我们这个普通完整性进程的模拟按键与 UIA 读）
@@ -191,36 +212,49 @@ fn password_focused() -> bool {
     }
 }
 
-/// 焦点控件是否可编辑/敏感（UIA IsPassword，或 ValuePattern 存在且非只读）。
-/// 轻提示的降噪闸：输入框/IDE 编辑区划词重选不弹小点。查不到（COM 起不来/无焦点
-/// 元素/无 ValuePattern）一律按否处理——只是降噪，不能反过来拦下正常翻译
+/// 焦点或光标下的控件是否可编辑/敏感（密码框恒拦截；非密码场景优先判断鼠标当前划选位置
+/// 的控件，避免聊天/文档网页中键盘焦点停在底部输入框时误杀上方只读对话区的划词小点）
 pub fn focused_editable() -> bool {
     use windows::core::Interface as _;
     use windows::Win32::System::Com::{
         CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
     };
-    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomationValuePattern, UIA_ValuePatternId};
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationValuePattern,
+        UIA_ValuePatternId,
+    };
 
     if password_focused() {
         return true;
     }
     unsafe {
-        // 与 read_focused_selection / password_focused 同理用 MTA（见 password_focused 注释）
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let automation: windows::Win32::UI::Accessibility::IUIAutomation =
+        let automation: IUIAutomation =
             match CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) {
                 Ok(a) => a,
                 Err(_) => return false,
             };
+        let is_editable = |el: &IUIAutomationElement| -> bool {
+            if el.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(false) {
+                return true;
+            }
+            el.GetCurrentPattern(UIA_ValuePatternId)
+                .ok()
+                .and_then(|u| u.cast::<IUIAutomationValuePattern>().ok())
+                .and_then(|p| p.CurrentIsReadOnly().ok())
+                .map(|ro| !ro.as_bool())
+                .unwrap_or(false)
+        };
+        let mut pt = POINT { x: 0, y: 0 };
+        if GetCursorPos(&mut pt).is_ok() {
+            if let Ok(el) = automation.ElementFromPoint(pt) {
+                return is_editable(&el);
+            }
+        }
         let Ok(el) = automation.GetFocusedElement() else {
             return false;
         };
-        el.GetCurrentPattern(UIA_ValuePatternId)
-            .ok()
-            .and_then(|u| u.cast::<IUIAutomationValuePattern>().ok())
-            .and_then(|p| p.CurrentIsReadOnly().ok())
-            .map(|ro| !ro.as_bool())
-            .unwrap_or(false)
+        is_editable(&el)
     }
 }
 
@@ -387,20 +421,9 @@ fn epoch_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// [DEBUG-m0u5] 临时诊断插桩：追加写 %TEMP%\wp-sel.log（GUI 子系统 println 不可见）。诊断完删除
+/// 统一转发到 platform::debug_log（带 1MB 上限轮转，避免日志无限膨胀）
 pub(crate) fn debug_log(line: &str) {
-    use std::io::Write;
-    let Ok(tmp) = std::env::var("TEMP") else {
-        return;
-    };
-    let Ok(mut f) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(format!(r"{tmp}\wp-sel.log"))
-    else {
-        return;
-    };
-    let _ = writeln!(f, "{} {line}", epoch_ms());
+    super::debug_log(line);
 }
 
 fn store_live_hook(guard: Option<HookGuard>) {
@@ -593,20 +616,12 @@ pub fn start_mouse_watch(
     let _ = MOUSE_ON_DOWN.set(on_down);
     let _ = MOUSE_ON_UP.set(on_up);
     let _ = MOUSE_ON_MOVE.set(on_move);
-    // 钩子安装结果同步传回：装不上时调用方要明确知道（划词图标不可用），不能静默失败。
-    // 首装偶尔被拖慢（杀软扫新 exe、系统繁忙）超过 2s 应答超时，重试两次再定生死，
-    // 不能一次 recv 超时就把划词图标判死刑
-    let mut watch = false;
-    for _ in 0..3 {
-        if let Some(g) = install_hook() {
-            store_live_hook(Some(g));
-            watch = true;
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_secs(2));
-    }
-    if !watch {
-        return false;
+    // 首装只尝试一次避免阻塞 setup 流程过久；即使首次被杀软/系统高负载拖超时，
+    // 也始终启动看门狗在 5 秒后自动补装，保证划词小点不会永久瘫痪
+    if let Some(g) = install_hook() {
+        store_live_hook(Some(g));
+    } else {
+        eprintln!("[mouse] 首次装钩失败，交由看门狗自动重试补装");
     }
     if !WATCHDOG_STARTED.swap(true, std::sync::atomic::Ordering::Relaxed) {
         start_hook_watchdog();
@@ -696,25 +711,27 @@ pub fn foreground_pid() -> Option<i32> {
 
 /// 单次 UIA 选区读取，用门面的统一四态（语义与拉黑规则见 platform::SelectionRead）
 unsafe fn selection_of(automation: &IUIAutomation) -> super::SelectionRead {
-    let element = match automation.GetFocusedElement() {
-        Ok(e) => e,
-        Err(_) => return SelectionRead::Error,
-    };
-    if let Some(r) = unsafe { selection_via_text_pattern(&element) } {
-        return r;
+    let mut focus_result = None;
+    if let Ok(element) = automation.GetFocusedElement() {
+        focus_result = unsafe { selection_via_text_pattern(&element) };
+        if matches!(focus_result, Some(SelectionRead::Text(_))) {
+            return focus_result.unwrap();
+        }
     }
-    // 焦点元素没有 TextPattern：聊天/编辑类网页（DeepSeek、Slack…）键盘焦点常驻输入框，
-    // 鼠标划选不转移焦点 → Ctrl+C 也只作用于空输入框。改试光标下的元素——选区就在那，
-    // 它的 TextPattern.GetSelection 返回整个文档的选区。仍拿不到才算「不支持」
+    // 焦点元素没有 TextPattern，或者焦点停在空输入框（返回 NoSelection）：
+    // 聊天/编辑类网页（DeepSeek、ChatGPT、Slack…）键盘焦点常驻输入框，用户鼠标划选上方正文时
+    // 输入框自身选区为空。继续试光标下的元素——选区就在那，命中 Text 直接返回
     let mut pt = POINT { x: 0, y: 0 };
     if GetCursorPos(&mut pt).is_ok() {
         if let Ok(el) = automation.ElementFromPoint(pt) {
             if let Some(r) = unsafe { selection_via_text_pattern(&el) } {
-                return r;
+                if matches!(r, SelectionRead::Text(_)) || focus_result.is_none() {
+                    return r;
+                }
             }
         }
     }
-    SelectionRead::NoTextPattern
+    focus_result.unwrap_or(SelectionRead::NoTextPattern)
 }
 
 /// 元素的 TextPattern 选区文本：拿不到 TextPattern 返 None（=此元素不支持，由调用方决定
