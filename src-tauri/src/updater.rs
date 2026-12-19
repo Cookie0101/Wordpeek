@@ -4,6 +4,7 @@
 //! latest.json 里也没有 darwin 平台，所以只做「查版本号」，安装交给用户在
 //! GitHub Releases 手动下载（设置 → 关于里的「前往下载」按钮）。
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
@@ -18,9 +19,13 @@ pub(crate) type UpdateState = parking_lot::Mutex<Option<Update>>;
 /// macOS 手动更新：最近一次检查到的远端最新版本号（启动 / 手动检查后写入）
 pub(crate) type LatestVersionState = parking_lot::Mutex<Option<String>>;
 
+/// 本次运行期间是否已成功完成过至少一次远端版本检查（防止离线/启动前 6s 误报「已是最新」）
+static UPDATE_CHECKED: AtomicBool = AtomicBool::new(false);
+
 #[derive(serde::Serialize, Debug)]
 pub(crate) struct UpdateStatus {
     available: bool,
+    checked: bool,
     current_version: String,
     new_version: Option<String>,
 }
@@ -28,6 +33,7 @@ pub(crate) struct UpdateStatus {
 fn status_of(app: &AppHandle, update: Option<&Update>) -> UpdateStatus {
     UpdateStatus {
         available: update.is_some(),
+        checked: UPDATE_CHECKED.load(Ordering::Relaxed),
         current_version: app.package_info().version.to_string(),
         new_version: update.map(|u| u.version.clone()),
     }
@@ -39,6 +45,7 @@ fn manual_status_of(app: &AppHandle, latest: Option<&str>) -> UpdateStatus {
     let newer = latest.filter(|v| is_newer(v, &current_version));
     UpdateStatus {
         available: newer.is_some(),
+        checked: UPDATE_CHECKED.load(Ordering::Relaxed),
         current_version,
         new_version: newer.map(str::to_string),
     }
@@ -90,6 +97,7 @@ async fn check_update_manual(app: &AppHandle) -> Result<UpdateStatus, String> {
         .and_then(|v| v.as_str())
         .ok_or_else(|| "版本信息缺少 version 字段".to_string())?
         .to_string();
+    UPDATE_CHECKED.store(true, Ordering::Relaxed);
     let status = manual_status_of(app, Some(&latest));
     println!("[updater] manual check: {status:?}");
     *app.state::<LatestVersionState>().lock() = Some(latest);
@@ -108,6 +116,7 @@ pub(crate) async fn check_update(app: &AppHandle) -> Result<UpdateStatus, String
         .check()
         .await
         .map_err(|e| e.to_string())?;
+    UPDATE_CHECKED.store(true, Ordering::Relaxed);
     let status = status_of(app, update.as_ref());
     println!("[updater] check: {status:?}");
     *app.state::<UpdateState>().lock() = update;

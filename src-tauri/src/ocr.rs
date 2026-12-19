@@ -132,6 +132,18 @@ mod tests {
     }
 
     #[test]
+    fn non_empty_ocr_always_beats_empty_even_with_negative_score() {
+        // 含较多符号的真实文本（如 "C++ / @#"）得分为负，但仍必须胜过空结果（0.0 分）
+        let neg = score_text("C++ / @#");
+        assert!(neg < 0.0);
+        assert!(is_better_ocr(true, neg, Some((false, 0.0))));
+        assert!(!is_better_ocr(false, 0.0, Some((true, neg))));
+        // 同为非空时按分数高者胜出
+        assert!(is_better_ocr(true, 0.8, Some((true, 0.5))));
+        assert!(!is_better_ocr(true, 0.4, Some((true, 0.5))));
+    }
+
+    #[test]
     fn scale_lines_restores_crop_coordinates() {
         let mut lines = vec![OcrLine {
             text: "x".into(),
@@ -531,6 +543,23 @@ pub(crate) fn score_text(s: &str) -> f64 {
     (good - 2 * bad) as f64 / n as f64
 }
 
+/// 比较两次 OCR 尝试结果：任何非空文本都严格优于空文本（避免 0.0 分空结果击败带符号的负分真文本）
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn is_better_ocr(
+    cand_non_empty: bool,
+    cand_score: f64,
+    best: Option<(bool, f64)>,
+) -> bool {
+    match best {
+        None => true,
+        Some((best_non_empty, best_score)) => match (cand_non_empty, best_non_empty) {
+            (true, false) => true,
+            (false, true) => false,
+            _ => cand_score > best_score,
+        },
+    }
+}
+
 /// OCR 坐标从放大图还原回原裁剪图
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn scale_lines(lines: &mut [OcrLine], f: u32) {
@@ -728,8 +757,12 @@ pub(crate) fn recognize_report(png: &[u8], lang: &str) -> Result<OcrReport, Stri
                     .map(|l| l.text.as_str())
                     .collect::<Vec<_>>()
                     .join("\n");
+                let non_empty = !text.trim().is_empty();
                 let score = score_text(&text);
-                if best.as_ref().map_or(true, |b| score > b.score) {
+                let prev = best
+                    .as_ref()
+                    .map(|b| (b.lines.iter().any(|l| !l.text.trim().is_empty()), b.score));
+                if is_better_ocr(non_empty, score, prev) {
                     // 坐标还原回原裁剪图坐标系（OCR 用的是放大后的图）
                     scale_lines(&mut lines, prepped.scale);
                     best = Some(OcrReport {
@@ -740,7 +773,7 @@ pub(crate) fn recognize_report(png: &[u8], lang: &str) -> Result<OcrReport, Stri
                         attempts,
                     });
                 }
-                if score >= GOOD_SCORE {
+                if non_empty && score >= GOOD_SCORE {
                     break;
                 }
             }

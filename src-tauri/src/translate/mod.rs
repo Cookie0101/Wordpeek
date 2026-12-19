@@ -439,20 +439,20 @@ pub fn set_selection_dot(
     Ok(())
 }
 
-/// 语言方向检测：按「中文词数 vs 英文词数」加权判定主体语言（中文词 ≈2 汉字、英文词 5~6 字母，
-/// 比字符数会把「请检查 API timeout 的返回值」这类中文句误判成英文），译为对方语言；打平算中文为主
+/// 语言方向检测：日文假名/韩文一律判为译向中文；其余按「中文词数 vs 英文词数」加权判定主体语言
+/// （中文词 ≈2 汉字、英文词 5~6 字母，比字符数会把「请检查 API timeout 的返回值」误判成英文），
+/// 译为对方语言；打平算中文为主
 pub(crate) fn detect_to(text: &str) -> &'static str {
-    let mut cjk = 0usize;
+    let mut han = 0usize;
     let mut words = 0usize;
     let mut in_word = false;
     for c in text.chars() {
-        if matches!(c,
-            '\u{3400}'..='\u{4dbf}'   // CJK 扩展 A
-            | '\u{4e00}'..='\u{9fff}' // 基本汉字
-            | '\u{3040}'..='\u{30ff}' // 日文假名
-            | '\u{ac00}'..='\u{d7af}' // 韩文
-        ) {
-            cjk += 1;
+        if matches!(c, '\u{3040}'..='\u{30ff}' | '\u{ac00}'..='\u{d7af}') {
+            // 含日文假名或韩文谚文：默认译为中文（避免日文含汉字被误判成中译英）
+            return "zh";
+        }
+        if matches!(c, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}') {
+            han += 1;
             in_word = false;
         } else if c.is_alphabetic() {
             // 字母连段计为一个词（其它字母文字也当英文词算）
@@ -465,8 +465,8 @@ pub(crate) fn detect_to(text: &str) -> &'static str {
         }
     }
     // 两个汉字算一个中文词；打平算中文为主（保住旧的「有汉字就 →en」），没汉字一律 →zh
-    let zh_words = (cjk + 1) / 2;
-    if cjk > 0 && zh_words >= words { "en" } else { "zh" }
+    let zh_words = (han + 1) / 2;
+    if han > 0 && zh_words >= words { "en" } else { "zh" }
 }
 
 /// 解析目标语言：调用方没传 / 传了 "auto" → 自动检测
@@ -584,5 +584,9 @@ mod tests {
         assert_eq!(detect_to("React 组件"), "en"); // 打平仍按旧的「有汉字就 →en」
         // 中文为主只夹几个术语 → 仍译为英文
         assert_eq!(detect_to("请检查 API timeout 的返回值"), "en");
+        // 日文（含汉字+假名）与韩文 → 必须译为中文，不能误判为中译英
+        assert_eq!(detect_to("こんにちは世界"), "zh");
+        assert_eq!(detect_to("日本語の翻訳テスト"), "zh");
+        assert_eq!(detect_to("안녕하세요 반갑습니다"), "zh");
     }
 }
