@@ -9,13 +9,16 @@ export function playVoice(word: string, type: 1 | 2 | 0) {
   const url = (t: number) =>
     `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(word)}&type=${t}`;
   audio ??= new Audio();
+  audio.onerror =
+    type === 0
+      ? null
+      : () => {
+          if (!audio) return;
+          audio.onerror = null;
+          audio.src = url(0);
+          void audio.play().catch(() => {});
+        };
   audio.src = url(type);
-  // 个别词条缺指定音色录音（接口返回 500），退回通用发音
-  audio.onerror = () => {
-    if (!audio) return;
-    audio.onerror = null;
-    audio.src = url(0);
-    audio.play();
-  };
-  audio.play();
+  // 连点切换音色或离线时会触发 AbortError/NotSupportedError，静默吞掉不报未捕获异常
+  void audio.play().catch(() => {});
 }

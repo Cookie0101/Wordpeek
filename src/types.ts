@@ -20,6 +20,7 @@ export interface AppConfig {
   settings_section?: string;
   theme?: "system" | "light" | "dark";
   selection_dot?: boolean;
+  popup_width?: number;
 }
 
 export interface UpdateStatus {

@@ -45,6 +45,23 @@ export default function DictPop({
     setPos(null);
   }, [resetKey]);
 
+  // 迷你小卡展开时按 Esc 优先收起小卡，不误关主翻译卡片（window 捕获先于 Popup 的 document 监听）
+  useEffect(() => {
+    if (!pop) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        seqRef.current++;
+        posRef.current = null;
+        setPop(null);
+        setPos(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [pop]);
+
   // 宽度跟内容重算、位置弹出时算一次（resize 例外重算）：落位用的就是最终尺寸，
   // 一次到位不瞬移；useLayoutEffect 在绘制前跑，不闪一帧错误位置
   useLayoutEffect(() => {

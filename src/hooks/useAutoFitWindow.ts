@@ -38,10 +38,13 @@ export function useAutoFitWindow(
 
     const canApply = () => Date.now() - userResizeAt > USER_RESIZE_QUIET;
     let fitFailed = false;
+    let fitSeq = 0; // 防并发 fit_window 乱序返回覆盖 is-capped 状态
     const send = (h: number): Promise<void> => {
+      const seq = ++fitSeq;
       suppressUntil = Date.now() + RESIZE_SUPPRESS;
       return invoke("fit_window", { label, height: h, viewport: window.innerHeight })
         .then((applied) => {
+          if (seq !== fitSeq) return;
           fitFailed = false;
           // 请求高 > 实际生效高 = Rust 钳到屏幕上限、内容真装不下，才允许出滚动条；CSS 据此遮条
           document.documentElement.classList.toggle(
@@ -50,6 +53,7 @@ export function useAutoFitWindow(
           );
         })
         .catch(() => {
+          if (seq !== fitSeq) return;
           // 偶发失败后补测重试一次；必须清零 target，否则 < EPSILON 短路，重试空转、窗口卡在错误高度
           if (!fitFailed) {
             fitFailed = true;

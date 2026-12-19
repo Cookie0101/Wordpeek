@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { WordInfo } from "../../types";
@@ -12,7 +12,7 @@ import Phonetic from "../Phonetic";
 import { sourceLabel } from "../../lib/sourceLabels";
 import s from "./index.module.css";
 
-/** 输入翻译窗口（?page=input）：打字/粘贴 → 默认翻译；勾选源按「对比各源」按需逐个补 */
+/** 输入翻译窗口（?page=input）：打字/粘贴 → 默认翻译；切换目标语言即时重译，Esc 快速关闭 */
 export default function InputPage() {
   const [text, setText] = useState("");
   const [mode, setMode] = useState<"auto" | "en" | "zh">("auto");
@@ -21,6 +21,7 @@ export default function InputPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [copiedKey, setCopiedKey] = useState("");
+  const copiedTimerRef = useRef<number | undefined>(undefined);
   // chrome=33（.input-layout 上下 padding 16×2 + 1px 余量，与 .card 的 16/18 一致）；
   // min 只防塌，空态窗口贴着内容走；macOS 比 Windows 多一条 28px 自绘头部（Overlay 标题栏）
   const headHeight = document.documentElement.dataset.os === "mac" ? 28 : 0;
@@ -28,8 +29,6 @@ export default function InputPage() {
   const taRef = useRef<HTMLTextAreaElement | null>(null);
   // 请求序号：慢的旧结果返回时丢弃，避免覆盖新查询（同 Popup.tsx 的 seqRef）
   const seqRef = useRef(0);
-
-  const to = mode === "auto" ? "auto" : mode;
 
   useEffect(() => {
     // 窗口由 Rust 按需创建为隐藏态，内容挂好了再自己显示，避免先白屏一下
@@ -47,15 +46,32 @@ export default function InputPage() {
     return () => window.removeEventListener("focus", focus);
   }, []);
 
-  const run = async () => {
-    const q = text.trim();
+  // 按 Esc 快速关闭输入翻译窗口（输入法组合选词期间不拦截）
+  useEffect(() => {
+    const win = getCurrentWindow();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        win.close().catch(() => {});
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true);
+      if (copiedTimerRef.current !== undefined) clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
+
+  const runWith = useCallback(async (raw: string, targetTo: "auto" | "en" | "zh") => {
+    const q = raw.trim();
     if (!q) return;
     const seq = ++seqRef.current;
     setLoading(true);
     setError("");
     try {
       // 翻译请求由 Rust 端发出（避免 CORS，API 密钥不进前端）；有道/必应不作为独立行出现
-      const info = await invoke<WordInfo>("translate", { text: q, to });
+      const info = await invoke<WordInfo>("translate", { text: q, to: targetTo });
       if (seqRef.current !== seq) return;
       setDefaultInfo(info);
     } catch (err) {
@@ -66,13 +82,35 @@ export default function InputPage() {
     } finally {
       if (seqRef.current === seq) setLoading(false);
     }
+  }, []);
+
+  const run = () => runWith(text, mode);
+
+  // 清空输入框时同步清掉旧译文和报错，不再残留上一轮内容
+  const handleTextChange = (next: string) => {
+    setText(next);
+    if (!next.trim()) {
+      seqRef.current++;
+      setLoading(false);
+      setDefaultInfo(null);
+      setError("");
+    }
+  };
+
+  // 切换目标语言立即按新方向重译当前文本（与截图模式交互一致）
+  const pickMode = (next: "auto" | "en" | "zh") => {
+    setMode(next);
+    if (text.trim()) {
+      runWith(text, next);
+    }
   };
 
   const copyRow = (source: string, value: string) => {
     invoke("copy_text", { text: value })
       .then(() => {
         setCopiedKey(source);
-        setTimeout(() => setCopiedKey(""), 1500);
+        if (copiedTimerRef.current !== undefined) clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = window.setTimeout(() => setCopiedKey(""), 1500);
       })
       .catch((e) => setError(String(e)));
   };
@@ -84,15 +122,15 @@ export default function InputPage() {
       <div className="card-body" ref={setBody}>
         <SourceBox
           value={text}
-          onChange={setText}
+          onChange={handleTextChange}
           rows={6}
           textareaRef={taRef}
           onEnter={run}
-          placeholder="输入或粘贴要翻译的文本（Enter 翻译，Shift+Enter 换行）"
+          placeholder="输入或粘贴要翻译的文本（Enter 翻译，Shift+Enter 换行，Esc 关闭）"
         />
         <TranslateBar
           to={mode}
-          onPick={setMode}
+          onPick={pickMode}
           onRun={run}
           busy={loading}
           disabled={!text.trim()}

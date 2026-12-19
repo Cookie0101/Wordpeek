@@ -61,11 +61,13 @@ export default function Popup() {
   const [shotTo, setShotTo] = useState<"auto" | "en" | "zh">("auto");
   // 复制反馈 key：可能是 "text"/"translation" 或某个翻译源名，1.5s 后自动复位
   const [copied, setCopied] = useState("");
+  const copiedTimerRef = useRef<number | undefined>(undefined);
   const doCopy = (key: string, text: string) => {
     invoke("copy_text", { text })
       .then(() => {
         setCopied(key);
-        setTimeout(() => setCopied(""), 1500);
+        if (copiedTimerRef.current !== undefined) clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = window.setTimeout(() => setCopied(""), 1500);
       })
       .catch(() => {});
   };
@@ -116,7 +118,18 @@ export default function Popup() {
     let disposed = false;
 
     const setup = async () => {
-      selWidth = (await win.outerSize()).width / (await win.scaleFactor());
+      // 优先读后端持久化的 popup_width，避免启动竞态下 outerSize 尚未恢复就把宽度重置回默认值
+      try {
+        const cfg = await invoke<{ popup_width?: number }>("get_config");
+        if (cfg.popup_width && cfg.popup_width >= 260) {
+          selWidth = cfg.popup_width;
+        }
+      } catch {
+        // 退回窗口当前逻辑宽
+      }
+      if (!selWidth) {
+        selWidth = (await win.outerSize()).width / (await win.scaleFactor());
+      }
       // 只改宽不改高（高度由 refit 按内容决定）；已经是目标宽就不动，避开 resize 事件噪声。
       // 失败（ACL 未授权等）不能阻断后面的 show，否则卡片永远出不来
       const applyWidth = async (logicalW: number) => {
@@ -270,16 +283,20 @@ export default function Popup() {
   // 收起轮询：visible ∧ ¬cursorInCard ∧ (blur 语义 ∨ 全局点击语义)，见 §5.1
   const { markShown } = useCardDismiss({ cardRef, onDismiss: hideAndReset });
 
-  // 按 Esc 快速收起翻译卡片（输入框内同样生效）
+  // 按 Esc 快速收起翻译卡片（输入法组合选词期间不拦截；若 DictPop 小卡开着会先由它消费）
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === "Escape") {
         e.preventDefault();
         hideAndReset();
       }
     };
     document.addEventListener("keydown", onKeyDown, true);
-    return () => document.removeEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true);
+      if (copiedTimerRef.current !== undefined) clearTimeout(copiedTimerRef.current);
+    };
   }, [hideAndReset]);
 
   // 点击同义词/词形变化：弹窗内继续查词不重新定位；seq 计数丢弃慢的旧请求
@@ -330,6 +347,7 @@ export default function Popup() {
             title="点击可修改单词，回车重新查词"
             onChange={(e) => setWord(e.target.value)}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               if (e.key === "Enter") (e.target as HTMLInputElement).blur();
             }}
             onBlur={() => {

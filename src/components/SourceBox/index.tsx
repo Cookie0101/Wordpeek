@@ -51,7 +51,9 @@ export default function SourceBox({
         spellCheck={false}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
-          if (onEnter && e.key === "Enter" && !e.shiftKey) {
+          // 中文/日文输入法正在组合候选词时，回车用于上屏而非提交翻译
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+          if (onEnter && e.key === "Enter" && (!e.shiftKey || e.ctrlKey || e.metaKey)) {
             e.preventDefault();
             onEnter();
           }
