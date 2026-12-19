@@ -25,6 +25,7 @@ export interface AppConfig {
 
 export interface UpdateStatus {
   available: boolean;
+  checked?: boolean;
   current_version: string;
   new_version: string | null;
 }

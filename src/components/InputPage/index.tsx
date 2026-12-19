@@ -9,6 +9,7 @@ import SourceBox from "../SourceBox";
 import LoadingOverlay from "../LoadingOverlay";
 import TranslateBar from "../TranslateBar";
 import Phonetic from "../Phonetic";
+import DictPop from "../DictPop";
 import { sourceLabel } from "../../lib/sourceLabels";
 import s from "./index.module.css";
 
@@ -26,6 +27,7 @@ export default function InputPage() {
   // min 只防塌，空态窗口贴着内容走；macOS 比 Windows 多一条 28px 自绘头部（Overlay 标题栏）
   const headHeight = document.documentElement.dataset.os === "mac" ? 28 : 0;
   const { setBody, refit } = useAutoFitWindow("input", 33 + headHeight, 180);
+  const layoutRef = useRef<HTMLDivElement | null>(null);
   const taRef = useRef<HTMLTextAreaElement | null>(null);
   // 请求序号：慢的旧结果返回时丢弃，避免覆盖新查询（同 Popup.tsx 的 seqRef）
   const seqRef = useRef(0);
@@ -116,7 +118,7 @@ export default function InputPage() {
   };
 
   return (
-    <div className={s.layout}>
+    <div className={s.layout} ref={layoutRef}>
       {/* macOS 把页面画到标题栏下面了，这条是自绘的头部（拖拽 + 底色），Windows 下隐藏 */}
       <div className="win-head" data-tauri-drag-region />
       <div className="card-body" ref={setBody}>
@@ -167,6 +169,8 @@ export default function InputPage() {
 
         {/* 翻译中遮罩：旧内容留在下面，结果回来才替换，卡片只跳一次 */}
         <LoadingOverlay show={loading} />
+        {/* 划词迷你词典卡：在输入窗内划选单个英文词也可就地查音标与释义 */}
+        <DictPop rootRef={layoutRef} resetKey={`${text}|${defaultInfo?.word ?? ""}`} />
       </div>
     </div>
   );

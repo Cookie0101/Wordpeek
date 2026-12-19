@@ -7,9 +7,14 @@
   flex-shrink: 0;
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   height: 24px;
   margin-bottom: 8px;
+  pointer-events: none;
+}
+.headCopy {
+  pointer-events: auto;
 }
 /* 顶部拖拽热区：覆盖卡片内「上边框 1px + 上 padding 16px + 标题行 24px」，共 41px，
    隐形但鼠标移入变移动光标；从品牌字上也能按住拖动。

@@ -13,6 +13,7 @@ import ContentBox from "../ContentBox";
 import SourceBox from "../SourceBox";
 import TranslateBar from "../TranslateBar";
 import Phonetic from "../Phonetic";
+import { CheckIcon, CopyIcon } from "../icons";
 import logo from "../../assets/logo.png";
 import { useAutoFitWindow } from "../../hooks/useAutoFitWindow";
 import { focusCard, useCardDismiss } from "../../hooks/useCardDismiss";
@@ -332,6 +333,17 @@ export default function Popup() {
           <img src={logo} alt="" draggable={false} />
           Wordpeek<span className="app-beta">beta</span>
         </div>
+        {!inShot && info && info.source === "youdao" && (
+          <button
+            type="button"
+            className={`${s.headCopy} icon-btn${copied === "translation" ? " ok" : ""}`}
+            title="复制释义"
+            aria-label="复制释义"
+            onClick={() => doCopy("translation", info.senses.join("\n"))}
+          >
+            {copied === "translation" ? <CheckIcon /> : <CopyIcon />}
+          </button>
+        )}
       </div>
 
       <div className="card-body" ref={bindBody}>
@@ -412,10 +424,10 @@ export default function Popup() {
         </>
       )}
 
-      {/* 划词模式：句子套灰框不带行首序号（多行译文里序号像行号），单词仍平铺词典卡片 */}
+      {/* 划词模式：非有道源（含整句及中译英短词）统一套 ContentBox 提供来源标签与一键复制；有道词典平铺词条 */}
       {!inShot && info && (
         <>
-          {isSentenceText(info.word) ? (
+          {info.source !== "youdao" || isSentenceText(info.word) ? (
             <ContentBox
               label={sourceLabel(info.source)}
               copied={copied === "translation"}

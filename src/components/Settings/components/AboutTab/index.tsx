@@ -19,12 +19,12 @@ export default function AboutTab() {
   const [updateError, setUpdateError] = useState("");
   const [checked, setChecked] = useState(false); // 是否检查过更新（用于显示"已是最新"）
 
-  // 进入"关于"分组时读取启动时缓存的检查结果（不发网络请求）
+  // 进入"关于"分组时读取启动时缓存的检查结果（不发网络请求；仅后端确认查过才置 checked）
   useEffect(() => {
     invoke<UpdateStatus>("get_update_status")
       .then((s) => {
         setUpdate(s);
-        setChecked(true);
+        setChecked(Boolean(s.checked));
       })
       .catch(() => {});
   }, []);
@@ -93,7 +93,7 @@ export default function AboutTab() {
       <div className={s.aboutText}>
         <p>
           Wordpeek{update ? ` v${update.current_version}` : ""}
-          <span className="app-beta">beta</span> — 最小划词翻译
+          <span className="app-beta">beta</span> — 极简划词翻译
         </p>
         <p>
           配置存于{" "}

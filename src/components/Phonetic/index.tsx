@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { VolumeIcon } from "../icons";
 import { playVoice } from "../../lib/voice";
 
@@ -11,20 +12,44 @@ export default function Phonetic({
   usphone: string | null;
   ukphone: string | null;
 }) {
+  const [playing, setPlaying] = useState<1 | 2 | null>(null);
+  const timerRef = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== undefined) clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const trigger = (type: 1 | 2) => {
+    playVoice(word, type);
+    setPlaying(type);
+    if (timerRef.current !== undefined) clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => setPlaying(null), 650);
+  };
+
   return (
-    <>
-      <span className="phonetic-container">
-        {usphone && (
-          <span className="phonetic" title="播放美音" onClick={() => playVoice(word, 2)}>
-            <VolumeIcon /> 美 {usphone}
-          </span>
-        )}
-        {ukphone && (
-          <span className="phonetic" title="播放英音" onClick={() => playVoice(word, 1)}>
-            <VolumeIcon /> 英 {ukphone}
-          </span>
-        )}
-      </span>
-    </>
+    <span className="phonetic-container">
+      {usphone && (
+        <button
+          type="button"
+          className={playing === 2 ? "phonetic playing" : "phonetic"}
+          title="播放美音"
+          onClick={() => trigger(2)}
+        >
+          <VolumeIcon /> 美 {usphone}
+        </button>
+      )}
+      {ukphone && (
+        <button
+          type="button"
+          className={playing === 1 ? "phonetic playing" : "phonetic"}
+          title="播放英音"
+          onClick={() => trigger(1)}
+        >
+          <VolumeIcon /> 英 {ukphone}
+        </button>
+      )}
+    </span>
   );
 }
