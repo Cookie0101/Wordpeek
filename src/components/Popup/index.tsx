@@ -13,12 +13,22 @@ import s from "./index.module.css";
 import ContentBox from "../ContentBox";
 import SourceBox from "../SourceBox";
 import TranslateBar from "../TranslateBar";
+import PdfCleanupBar from "../PdfCleanupBar";
 import Phonetic from "../Phonetic";
 import { CheckIcon, CopyIcon } from "../icons";
 import logo from "../../assets/logo.png";
 import { useAutoFitWindow } from "../../hooks/useAutoFitWindow";
 import { focusCard, useCardDismiss } from "../../hooks/useCardDismiss";
 import { isSentenceText } from "../../lib/text";
+import {
+  applyCleanup,
+  createAppliedCleanupState,
+  createIdleCleanupState,
+  restoreOriginal,
+  syncCleanupStateForInput,
+  toggleCleanupPreview,
+  type PdfCleanupState,
+} from "../../lib/pdfText";
 import { isDictSource, sourceLabel } from "../../lib/sourceLabels";
 import {
   acceptShot,
@@ -73,6 +83,8 @@ export default function Popup() {
   const [draft, setDraft] = useState("");
   // 截图重译的目标语言：auto = 交给后端按汉字/英文词加权检测
   const [shotTo, setShotTo] = useState<"auto" | "en" | "zh">("auto");
+  // PDF 论文文本整理状态（划词/截图自动整理后的预览与还原，以及手动编辑后的待整理提示）
+  const [pdfCleanup, setPdfCleanup] = useState<PdfCleanupState>(createIdleCleanupState);
   // 复制反馈 key：可能是 "text"/"translation" 或某个翻译源名，1.5s 后自动复位
   const [copied, setCopied] = useState("");
   const copiedTimerRef = useRef<number | undefined>(undefined);
@@ -161,11 +173,17 @@ export default function Popup() {
         // 统一生命周期代次：新划词、新截图或关窗都会立即让旧的定位/显示任务失效
         const myCycle = beginCycle(guardRef.current);
         const stale = () => disposed || !isCycleCurrent(guardRef.current, myCycle);
-        const { text, x, y } = e.payload;
+        const { text, raw_text, x, y } = e.payload;
+        const trimmed = text.trim();
         setShotResult(null); // 新的划词到达，退出截图模式
         inShotModeRef.current = false;
+        setPdfCleanup(
+          raw_text
+            ? createAppliedCleanupState(raw_text, trimmed)
+            : createIdleCleanupState()
+        );
         // 翻译请求先发出（不等定位），与下面的 setPosition/DPI 等待并行跑
-        const lookupDone = lookup(text.trim());
+        const lookupDone = lookup(trimmed, { keepCleanup: true });
         await applyWidth(selWidth, stale);
         if (stale()) return;
         // 跨屏 setPosition 触发 WM_DPICHANGED，tao 异步按「保持逻辑尺寸」重设窗口会覆盖
@@ -222,6 +240,13 @@ export default function Popup() {
         setShotResult(e.payload);
         setDraft(e.payload.text ?? ""); // 新一轮结果重置编辑副本
         setShotTo("auto"); // 新一轮回到自动检测，不沿用上轮手动方向
+        setPdfCleanup(
+          e.payload.text && e.payload.rawText
+            ? createAppliedCleanupState(e.payload.rawText, e.payload.text)
+            : e.payload.text
+              ? syncCleanupStateForInput(createIdleCleanupState(), e.payload.text)
+              : createIdleCleanupState()
+        );
         const { virtual, work } = e.payload;
         inShotModeRef.current = true;
         // 居中基准取光标所在屏的工作区（排除任务栏），拿不到则退回虚拟屏
@@ -317,6 +342,7 @@ export default function Popup() {
     setShotResult(null);
     setDraft("");
     setShotTo("auto");
+    setPdfCleanup(createIdleCleanupState());
     setCopied("");
   }, []);
 
@@ -340,8 +366,11 @@ export default function Popup() {
   }, [hideAndReset]);
 
   // 点击同义词/词形变化：弹窗内继续查词不重新定位；request 代次丢弃慢的旧请求
-  const lookup = async (w: string) => {
-    lastLooked.current = w;
+  const lookup = async (w: string, opts?: { keepCleanup?: boolean }) => {
+    if (!opts?.keepCleanup) {
+      setPdfCleanup(createIdleCleanupState());
+    }
+    lastLooked.current = w.trim();
     setWord(w);
     setError("");
     const req = beginRequest(guardRef.current);
@@ -356,6 +385,49 @@ export default function Popup() {
       setError(String(err));
     } finally {
       if (isRequestCurrent(guardRef.current, req)) setBusy(false);
+    }
+  };
+
+  const handleWordChange = (next: string) => {
+    setWord(next);
+    setPdfCleanup((prev) => syncCleanupStateForInput(prev, next));
+  };
+
+  const handleDraftChange = (next: string) => {
+    setDraft(next);
+    setPdfCleanup((prev) => syncCleanupStateForInput(prev, next));
+  };
+
+  const handleTogglePdfPreview = () => {
+    setPdfCleanup((prev) => toggleCleanupPreview(prev));
+  };
+
+  const handleClosePdfPreview = () => {
+    setPdfCleanup((prev) => toggleCleanupPreview(prev, false));
+  };
+
+  const handleApplyPdfCleanup = () => {
+    const res = applyCleanup(pdfCleanup);
+    if (!res) return;
+    setPdfCleanup(res.state);
+    if (inShot) {
+      setDraft(res.text);
+      retranslate(res.text);
+    } else {
+      const trimmed = res.text.trim();
+      if (trimmed) lookup(trimmed, { keepCleanup: true });
+    }
+  };
+
+  const handleRestorePdfOriginal = () => {
+    const res = restoreOriginal(pdfCleanup);
+    if (!res) return;
+    setPdfCleanup(res.state);
+    if (inShot) {
+      setDraft(res.text);
+      retranslate(res.text);
+    } else if (res.text.trim()) {
+      lookup(res.text, { keepCleanup: true });
     }
   };
 
@@ -404,14 +476,14 @@ export default function Popup() {
             value={word}
             spellCheck={false}
             title="点击可修改单词，回车重新查词"
-            onChange={(e) => setWord(e.target.value)}
+            onChange={(e) => handleWordChange(e.target.value)}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               if (e.key === "Enter") (e.target as HTMLInputElement).blur();
             }}
             onBlur={() => {
               const w = word.trim();
-              if (w && w !== lastLooked.current) lookup(w);
+              if (w && w !== lastLooked.current) lookup(w, { keepCleanup: true });
             }}
           />
           <Phonetic word={info.word} usphone={info.usphone} ukphone={info.ukphone} />
@@ -420,13 +492,23 @@ export default function Popup() {
       {!inShot && info && !isDict && (
         <SourceBox
           value={word}
-          onChange={setWord}
+          onChange={handleWordChange}
           rows={2}
           onEnter={() => (document.activeElement as HTMLElement | null)?.blur()}
           onBlur={() => {
             const w = word.trim();
-            if (w && w !== lastLooked.current) lookup(w);
+            if (w && w !== lastLooked.current) lookup(w, { keepCleanup: true });
           }}
+        />
+      )}
+      {!inShot && (info || error) && (
+        <PdfCleanupBar
+          state={pdfCleanup}
+          onTogglePreview={handleTogglePdfPreview}
+          onClosePreview={handleClosePdfPreview}
+          onApply={handleApplyPdfCleanup}
+          onRestore={handleRestorePdfOriginal}
+          disabled={mainLoading}
         />
       )}
 
@@ -445,9 +527,19 @@ export default function Popup() {
           {shotResult.text && (
             <SourceBox
               value={draft}
-              onChange={setDraft}
+              onChange={handleDraftChange}
               rows={6}
               onEnter={() => retranslate(draft)}
+            />
+          )}
+          {shotResult.text && (
+            <PdfCleanupBar
+              state={pdfCleanup}
+              onTogglePreview={handleTogglePdfPreview}
+              onClosePreview={handleClosePdfPreview}
+              onApply={handleApplyPdfCleanup}
+              onRestore={handleRestorePdfOriginal}
+              disabled={shotLoading}
             />
           )}
           {shotResult.text && (

@@ -25,13 +25,21 @@ pub(crate) const SOURCE_ICON: &str = "icon";
 pub(crate) const SOURCE_HOTKEY: &str = "hotkey";
 pub(crate) const SOURCE_HOTKEY_FALLBACK: &str = "hotkey-fallback";
 
-/// 下发卡片弹窗的 payload。`source` 是新增字段，旧前端会忽略
+/// 下发卡片弹窗的 payload。`source` 与 `raw_text` 是扩展字段，旧前端会忽略
 #[derive(serde::Serialize, Clone)]
 pub(crate) struct Selection {
     pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub raw_text: Option<String>,
     pub x: i32,
     pub y: i32,
     pub source: &'static str,
+}
+
+/// PDF 论文文本整理命令：供前端按需调用（与前端 `src/lib/pdfText.ts` 保持同源规则）
+#[tauri::command]
+pub(crate) fn clean_pdf_text(raw: String) -> normalize::PdfCleanupResult {
+    normalize::clean_pdf_text(&raw)
 }
 
 /// 同文本去重窗口（毫秒）：连点/抖动在窗口内不重复弹同一内容
@@ -98,10 +106,12 @@ impl SessionManager {
     /// 卡片下发合流点：小点点击与热键路径都走这里。统一做格式清洗（拦截空壳）、
     /// 同文本去重（窗口内且卡片仍可见）、位置钳制，再发 `selection` 事件
     pub(crate) fn show_card(app: &AppHandle, raw: &str, x: i32, y: i32, source: &'static str) {
-        let Some(text) = normalize::normalize_selection(raw) else {
+        let cleaned = normalize::clean_pdf_text(raw);
+        let Some(text) = normalize::finalize_selection(&cleaned) else {
             println!("[card] 选区清洗后为空，不下发（{source}）");
             return;
         };
+        let raw_text = normalize::raw_text_for_restore(raw, &cleaned, &text);
         {
             let state = app.state::<SessionManager>();
             let mut s = state.lock();
@@ -127,6 +137,7 @@ impl SessionManager {
             "selection",
             Selection {
                 text,
+                raw_text,
                 x: cx,
                 y: cy,
                 source,

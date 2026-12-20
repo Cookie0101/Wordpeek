@@ -1,8 +1,29 @@
 /** 划词事件载荷（Rust → 前端 selection 事件） */
 export interface Selection {
   text: string;
+  /** 整理前的原始划词文本（仅当 PDF 整理后与 trim 原文不同时由后端下发，供预览/还原） */
+  raw_text?: string | null;
   x: number;
   y: number;
+  source?: string;
+}
+
+/** PDF 文本整理统计摘要（与 Rust PdfCleanupStats 对应） */
+export interface PdfCleanupStats {
+  joined_lines: number;
+  merged_hyphens: number;
+  preserved_hyphens: number;
+  preserved_formulas: number;
+  preserved_paragraphs: number;
+  collapsed_spaces: number;
+}
+
+/** PDF 文本整理完整结果（与 Rust PdfCleanupResult 对应） */
+export interface PdfCleanupResult {
+  raw: string;
+  cleaned: string;
+  changed: boolean;
+  stats: PdfCleanupStats;
 }
 
 /** 本地离线 .mdx 词典配置项（与后端 MdxDictConfig 对应） */
@@ -125,6 +146,8 @@ export interface ShotResult {
   shotId: number;
   ok: boolean;
   text: string | null;
+  /** OCR 整理前原文（仅当 PDF 整理后与原文不同时下发，供预览/还原） */
+  rawText?: string | null;
   info: WordInfo | null;
   error: string | null;
   /** 框选区物理坐标（虚拟屏坐标系） */

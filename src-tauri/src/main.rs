@@ -250,6 +250,7 @@ fn main() {
             last_mouse_down,
             cursor_pos,
             selection::dot::translate_selection_dot,
+            selection::clean_pdf_text,
             translate::translate,
             translate::get_config,
             translate::save_sources,

@@ -8,10 +8,19 @@ import type { CompareRow } from "../SourceCompare";
 import SourceBox from "../SourceBox";
 import LoadingOverlay from "../LoadingOverlay";
 import TranslateBar from "../TranslateBar";
+import PdfCleanupBar from "../PdfCleanupBar";
 import Phonetic from "../Phonetic";
 import DictContent from "../DictContent";
 import DictPop from "../DictPop";
 import { sourceLabel } from "../../lib/sourceLabels";
+import {
+  applyCleanup,
+  createIdleCleanupState,
+  restoreOriginal,
+  syncCleanupStateForInput,
+  toggleCleanupPreview,
+  type PdfCleanupState,
+} from "../../lib/pdfText";
 import s from "./index.module.css";
 
 /** 输入翻译窗口（?page=input）：打字/粘贴 → 默认翻译；切换目标语言即时重译，Esc 快速关闭 */
@@ -22,6 +31,7 @@ export default function InputPage() {
   const [defaultInfo, setDefaultInfo] = useState<WordInfo | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [pdfCleanup, setPdfCleanup] = useState<PdfCleanupState>(createIdleCleanupState);
   const [copiedKey, setCopiedKey] = useState("");
   const copiedTimerRef = useRef<number | undefined>(undefined);
   // chrome=33（.input-layout 上下 padding 16×2 + 1px 余量，与 .card 的 16/18 一致）；
@@ -92,11 +102,40 @@ export default function InputPage() {
   // 清空输入框时同步清掉旧译文和报错，不再残留上一轮内容
   const handleTextChange = (next: string) => {
     setText(next);
+    setPdfCleanup((prev) => syncCleanupStateForInput(prev, next));
     if (!next.trim()) {
       seqRef.current++;
       setLoading(false);
       setDefaultInfo(null);
       setError("");
+    }
+  };
+
+  const handleTogglePdfPreview = () => {
+    setPdfCleanup((prev) => toggleCleanupPreview(prev));
+  };
+
+  const handleClosePdfPreview = () => {
+    setPdfCleanup((prev) => toggleCleanupPreview(prev, false));
+  };
+
+  const handleApplyPdfCleanup = () => {
+    const res = applyCleanup(pdfCleanup);
+    if (!res) return;
+    setPdfCleanup(res.state);
+    setText(res.text);
+    if (defaultInfo) {
+      runWith(res.text, mode);
+    }
+  };
+
+  const handleRestorePdfOriginal = () => {
+    const res = restoreOriginal(pdfCleanup);
+    if (!res) return;
+    setPdfCleanup(res.state);
+    setText(res.text);
+    if (defaultInfo) {
+      runWith(res.text, mode);
     }
   };
 
@@ -130,6 +169,14 @@ export default function InputPage() {
           textareaRef={taRef}
           onEnter={run}
           placeholder="输入或粘贴要翻译的文本（Enter 翻译，Shift+Enter 换行，Esc 关闭）"
+        />
+        <PdfCleanupBar
+          state={pdfCleanup}
+          onTogglePreview={handleTogglePdfPreview}
+          onClosePreview={handleClosePdfPreview}
+          onApply={handleApplyPdfCleanup}
+          onRestore={handleRestorePdfOriginal}
+          disabled={loading}
         />
         <TranslateBar
           to={mode}
@@ -171,6 +218,7 @@ export default function InputPage() {
                       info={defaultInfo}
                       onJump={(w) => {
                         setText(w);
+                        setPdfCleanup(createIdleCleanupState());
                         runWith(w, mode);
                       }}
                     />

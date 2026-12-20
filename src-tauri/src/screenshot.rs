@@ -253,10 +253,11 @@ fn show_overlay(app: &AppHandle) {
 }
 
 /// 截图结果 payload：ctx 里带 sel/virtual/mouse/work 四组坐标（物理像素）供前端把卡片弹到框选位置附近；
-/// 四个分支只差 ok/text/info/error，其余字段统一在这里拼，避免各分支手抄三遍
+/// 四个分支只差 ok/text/rawText/info/error，其余字段统一在这里拼，避免各分支手抄三遍
 fn shot_payload(
     ok: bool,
     text: Option<String>,
+    raw_text: Option<String>,
     info: Option<translate::WordInfo>,
     error: Option<String>,
     ctx: &serde_json::Value,
@@ -265,6 +266,7 @@ fn shot_payload(
         "shotId": ctx["shotId"],
         "ok": ok,
         "text": text,
+        "rawText": raw_text,
         "info": info,
         "error": error,
         "sel": ctx["sel"],
@@ -323,11 +325,22 @@ pub(crate) fn screenshot_finish(app: AppHandle, x: i32, y: i32, w: i32, h: i32) 
                     .map(|l| l.text.as_str())
                     .collect::<Vec<_>>()
                     .join("\n");
-                // OCR 把屏幕折行当硬换行：走与划词同一套清洗（单换行→空格/中文不补空格，段落空行保留）
-                let text = crate::selection::normalize::normalize_selection(&raw);
+                // OCR 把屏幕折行当硬换行：走与划词同一套 PDF 文本整理（合并段内断行与断词，保留段落/公式/原有连字符）
+                let cleaned = crate::selection::normalize::clean_pdf_text(&raw);
+                let text = crate::selection::normalize::finalize_selection(&cleaned);
                 match text {
-                    None => shot_payload(false, None, None, Some("未识别到文字，请框选包含文字的区域".into()), &ctx),
+                    None => shot_payload(
+                        false,
+                        None,
+                        None,
+                        None,
+                        Some("未识别到文字，请框选包含文字的区域".into()),
+                        &ctx,
+                    ),
                     Some(text) => {
+                        let raw_text = crate::selection::normalize::raw_text_for_restore(
+                            &raw, &cleaned, &text,
+                        );
                         // 翻译（主源→降级；整句需百度 key，错误信息会引导）
                         let cfg = app
                             .state::<parking_lot::Mutex<translate::AppConfig>>()
@@ -338,13 +351,15 @@ pub(crate) fn screenshot_finish(app: AppHandle, x: i32, y: i32, w: i32, h: i32) 
                         match tauri::async_runtime::block_on(crate::translate::translate_text(
                             &cfg, &text, to,
                         )) {
-                            Ok(info) => shot_payload(true, Some(text), Some(info), None, &ctx),
-                            Err(e) => shot_payload(true, Some(text), None, Some(e), &ctx),
+                            Ok(info) => {
+                                shot_payload(true, Some(text), raw_text, Some(info), None, &ctx)
+                            }
+                            Err(e) => shot_payload(true, Some(text), raw_text, None, Some(e), &ctx),
                         }
                     }
                 }
             }
-            Err(e) => shot_payload(false, None, None, Some(e), &ctx),
+            Err(e) => shot_payload(false, None, None, None, Some(e), &ctx),
         };
         if SHOT_ID.load(Ordering::SeqCst) == id {
             let _ = app.emit_to("main", "screenshot-result", payload);
