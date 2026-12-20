@@ -1,8 +1,7 @@
-import { applyTheme, type Theme } from "../../../../lib/theme";
-import { saveTheme } from "../../../../lib/config";
+import type { Theme } from "../../../../lib/theme";
 import s from "../../index.module.css";
 
-/** 主题三档（顺序即显示顺序），点图标即时生效：设置窗口自己先变，其它窗口下次聚焦时跟上 */
+/** 主题三档（顺序即显示顺序），点图标即时生效并与「外观」页实时双向同步 */
 const THEMES: { id: Theme; label: string; icon: React.ReactNode }[] = [
   {
     id: "system",
@@ -41,13 +40,20 @@ export default function ThemeIcons({ value, onChange }: { value: Theme; onChange
           className={s.themeIcon + (value === it.id ? " active" : "")}
           title={it.label}
           aria-label={it.label}
-          onClick={() => {
-            onChange(it.id);
-            applyTheme(it.id);
-            saveTheme(it.id).catch(() => {});
-          }}
+          aria-pressed={value === it.id}
+          onClick={() => onChange(it.id)}
         >
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+          >
             {it.icon}
           </svg>
         </button>

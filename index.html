@@ -5,11 +5,51 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Wordpeek</title>
     <script>
-      // 首屏前就把主题定下来（值由 applyTheme 缓存），避免深色系统下先闪一下浅色
+      // 首屏前先判定透明浮层窗口，再落地主题与常规窗口外观缓存：
+      // 1. icon / screenshot / hud 必须在写 data-theme 之前先设 data-transparent="true"，
+      //    严禁对透明窗写入背景或非透明样式，彻底杜绝深色模式 WebView2 黑矩形框回归
+      // 2. 常规窗口（main / input / settings）读取轻量外观缓存，减少首屏切换闪烁
       try {
+        var root = document.documentElement;
+        var page = new URLSearchParams(location.search).get("page");
+        var isTransparent = page === "icon" || page === "screenshot" || page === "hud";
+        if (isTransparent) {
+          root.dataset.transparent = "true";
+        }
         var t = localStorage.getItem("wordpeek-theme") || "system";
         var dark = t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
-        document.documentElement.dataset.theme = dark ? "dark" : "light";
+        var mode = dark ? "dark" : "light";
+        root.dataset.theme = mode;
+        if (!isTransparent) {
+          var raw = localStorage.getItem("wordpeek-appearance-vars");
+          if (raw) {
+            var cached = JSON.parse(raw);
+            var vars = cached && cached[mode];
+            if (vars && typeof vars === "object") {
+              var keys = [
+                "--accent",
+                "--accent-solid",
+                "--on-accent",
+                "--accent-wash",
+                "--accent-line",
+                "--paper",
+                "--paper-raised",
+                "--wash",
+                "--wash-hover",
+                "--app-bg-layer",
+                "--app-bg-opacity"
+              ];
+              for (var i = 0; i < keys.length; i++) {
+                var k = keys[i];
+                if (typeof vars[k] === "string") {
+                  root.style.setProperty(k, vars[k]);
+                }
+              }
+              if (typeof cached.palette === "string") root.dataset.palette = cached.palette;
+              if (typeof cached.bgStyle === "string") root.dataset.bgStyle = cached.bgStyle;
+            }
+          }
+        }
       } catch (e) {}
     </script>
   </head>

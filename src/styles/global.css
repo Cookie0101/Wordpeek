@@ -13,12 +13,14 @@ body,
 }
 
 /* 透明无边框浮层窗（划词小点 / 截图遮罩 / HUD）：
-   Windows WebView2 在 :root 设 color-scheme: dark 时会把透明画布冲成实心黑矩形，必须强制 normal + transparent */
+   Windows WebView2 在 :root 设 color-scheme: dark 时会把透明画布冲成实心黑矩形，
+   必须强制 normal + transparent + background-image: none */
 :root[data-transparent="true"],
 :root[data-transparent="true"] body,
 :root[data-transparent="true"] #root {
   color-scheme: normal !important;
   background: transparent !important;
+  background-image: none !important;
 }
 
 /* #root 自成 BFC：拦住子元素 margin 塌缩穿透到文档层 */
@@ -27,8 +29,12 @@ body,
 }
 
 /* ===== 设计 token：冷调中性灰 + 靛蓝；任何 ≤13px 文字不低于 4.5:1，改色前先算一遍 ===== */
+:root:not([data-transparent="true"]) {
+  color-scheme: light; /* 原生滚动条/表单控件跟着主题走，透明浮层窗豁免 */
+}
 :root {
-  color-scheme: light; /* 原生滚动条/表单控件跟着主题走 */
+  --app-bg-layer: none;
+  --app-bg-opacity: 0;
   /* 三层表面：外壳面（深）< 内容面 < 抬起面，内容永远比外壳浅 */
   --paper: #ffffff; /* 内容面：卡片、设置右侧内容 */
   --paper-raised: #ffffff; /* 抬起面：浮层、聚焦输入、选中项（浅色下与内容面同色，靠边框/阴影区分） */
@@ -81,8 +87,10 @@ body,
 }
 
 /* 主题由 <html data-theme> 决定（system 在 JS 里先解析成 light/dark），样式表只有两套 token */
-:root[data-theme="dark"] {
+:root[data-theme="dark"]:not([data-transparent="true"]) {
   color-scheme: dark;
+}
+:root[data-theme="dark"] {
   --paper: #1c1d21; /* 内容面 */
   --paper-raised: #26272c; /* 抬起面：浮层、聚焦输入、选中项 */
   --wash: #141519; /* 外壳面：设置左菜单、输入窗口底、内嵌填充块 */
@@ -109,6 +117,7 @@ body,
 /* ===== 卡片外壳与内容区（划词卡专用；输入窗用 InputPage 自己的 .layout） ===== */
 .card {
   position: relative;
+  isolation: isolate;
   /* 卡片贴窗口边缘：系统原生缩放的缩放光标正好落在卡片边框上。
      投影交给系统（Windows DWM / macOS 窗口 shadow），不需要 CSS 阴影画布，
      窗口边缘 = 卡片边框。margin 决定 autofit 的 CARD_CHROME=35 与 Popup 的 chrome=67，改这里要同步改两处 */
@@ -124,6 +133,21 @@ body,
   font: var(--t-body) / 1.65 var(--font-ui);
   overflow-y: auto;
   user-select: text;
+}
+
+/* 自定义窗口背景层：仅作用于非透明常规窗口，伪元素叠加可控透明度，不影响前景文字可读性 */
+:root:not([data-transparent="true"]) .card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background-image: var(--app-bg-layer, none);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  opacity: var(--app-bg-opacity, 0);
 }
 
 /* 卡面是主要阅读面：中文开抗锯齿，笔画不显胖 */

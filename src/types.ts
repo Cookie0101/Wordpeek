@@ -65,6 +65,28 @@ export interface CustomDeeplConfig {
   enabled: boolean;
 }
 
+/** 外观配色预设标识 */
+export type PaletteId =
+  | "default"
+  | "vscode"
+  | "emerald"
+  | "amber"
+  | "rose"
+  | "violet"
+  | "custom";
+
+/** 窗口背景风格 */
+export type BgStyle = "solid" | "paper" | "mist" | "tint" | "image";
+
+/** 外观配色与窗口背景配置（与后端 AppearanceConfig 对应，仅作用于常规窗口） */
+export interface AppearanceConfig {
+  palette: PaletteId;
+  custom_accent: string | null;
+  bg_style: BgStyle;
+  bg_image: string | null;
+  bg_opacity: number;
+}
+
 /** 配置文件结构（与后端 AppConfig 对应，snake_case） */
 export interface AppConfig {
   source: string;
@@ -89,6 +111,8 @@ export interface AppConfig {
   /** 设置窗口上次停留的一级菜单，重开时恢复 */
   settings_section?: string;
   theme?: "system" | "light" | "dark";
+  /** 外观配色与窗口背景配置 */
+  appearance?: AppearanceConfig;
   selection_dot?: boolean;
   popup_width?: number;
   /** 是否自动记录本地查词历史（默认开启，关闭不影响生词本） */

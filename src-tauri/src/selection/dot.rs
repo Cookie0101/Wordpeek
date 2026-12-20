@@ -12,8 +12,18 @@ pub(crate) static DOWN_ON_DOT: AtomicBool = AtomicBool::new(false);
 /// 划词轻提示最近一次 show 的屏幕矩形（物理像素 x,y,w,h）：钩子回调用它判断是否点在小点上，
 /// 避免回调里跨线程查窗口
 pub(crate) static DOT_RECT: Mutex<Option<(i32, i32, u32, u32)>> = Mutex::new(None);
+/// 划词小点常驻逻辑尺寸（与 tauri.conf.json / tauri.windows.conf.json 严格一致为 36×36）
+pub(crate) const DOT_NORMAL_SIZE: (f64, f64) = (36.0, 36.0);
+/// 首次引导气泡态临时逻辑尺寸
+const DOT_GUIDE_SIZE: (f64, f64) = (240.0, 78.0);
+
+/// 仅在逻辑尺寸真正偏离超过 1px 时才触发 set_size，避免 Windows 透明 WebView2 在隐藏态反复 resize 露黑框
+pub(crate) fn needs_dot_resize(cur_w: f64, cur_h: f64, want_w: f64, want_h: f64) -> bool {
+    (cur_w - want_w).abs() > 1.0 || (cur_h - want_h).abs() > 1.0
+}
+
 /// 可见小点本体（chip，窗口内逻辑偏移 (2,2)）的屏幕矩形（物理像素）：静止态 16×16，展开态
-/// 28×28（同左上角）。展开判定只认小点本体——整个 84×44 窗口大部分是透明留白，拿窗口矩形
+/// 28×28（同左上角）。展开判定只认小点本体——36×36 窗口周边仍有透明留白，拿窗口矩形
 /// 判「靠近」会离得老远就展开；两个矩形构成滞回：hover 到 16px 本体才展开，离开 28px 展开
 /// 图标才收回，避免在展开图标边缘来回抖
 pub(crate) static DOT_CHIP_RECT: Mutex<Option<(i32, i32, u32, u32)>> = Mutex::new(None);
@@ -70,15 +80,11 @@ pub(crate) fn show_selection_dot(app: &AppHandle, text: String, ax: i32, ay: i32
         // 常驻尺寸与 tauri.conf.json / tauri.windows.conf.json 统一为 36×36；
         // 仅在目标尺寸真正变化（如引导态 240×78 ↔ 常态 36×36）时才调 set_size，
         // 避免 Windows 透明 WebView2 在隐藏态反复 resize 后立刻 show 露出一帧/常驻黑矩形框
-        let (want_w, want_h) = if guide { (240.0, 78.0) } else { (36.0, 36.0) };
+        let (want_w, want_h) = if guide { DOT_GUIDE_SIZE } else { DOT_NORMAL_SIZE };
         let scale = win.scale_factor().unwrap_or(1.0);
         let need_resize = win
             .inner_size()
-            .map(|cur| {
-                let cw = cur.width as f64 / scale;
-                let ch = cur.height as f64 / scale;
-                (cw - want_w).abs() > 1.0 || (ch - want_h).abs() > 1.0
-            })
+            .map(|cur| needs_dot_resize(cur.width as f64 / scale, cur.height as f64 / scale, want_w, want_h))
             .unwrap_or(true);
         if need_resize {
             let _ = win.set_size(tauri::LogicalSize::new(want_w, want_h));
@@ -144,4 +150,20 @@ pub(crate) fn translate_selection_dot(app: AppHandle) -> Result<(), String> {
     hide_selection_dot(&app);
     SessionManager::show_card(&app, &text, cx, cy, super::SOURCE_ICON);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dot_size_invariant_and_resize_guard() {
+        assert_eq!(DOT_NORMAL_SIZE, (36.0, 36.0));
+        // 已是 36×36（或 1px 舍入误差内）绝不触发冗余 set_size
+        assert!(!needs_dot_resize(36.0, 36.0, 36.0, 36.0));
+        assert!(!needs_dot_resize(36.5, 35.4, 36.0, 36.0));
+        // 引导态 ↔ 常态尺寸变化时才触发 set_size
+        assert!(needs_dot_resize(36.0, 36.0, 240.0, 78.0));
+        assert!(needs_dot_resize(240.0, 78.0, 36.0, 36.0));
+    }
 }

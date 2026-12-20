@@ -3,6 +3,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{Emitter, Manager};
 
+mod appearance;
 mod autostart;
 mod capture;
 mod geometry;
@@ -147,10 +148,10 @@ fn main() {
             app.manage(screenshot::ScreenshotState::default());
             app.manage(selection::SessionManager::default());
             
-            // 图标/截图遮罩关掉 Win11 系统圆角（贴边、不要投影），并显式锁死 WebView2 透明背景（0,0,0,0）
+            // 图标/截图遮罩/HUD 关掉 Win11 系统圆角（贴边、不要投影），并显式锁死 WebView2 透明背景（0,0,0,0）
             // 防止深色主题或窗口缩放时透明表面退化成黑矩形框
             #[cfg(windows)]
-            for label in ["icon", "screenshot"] {
+            for label in windows::TRANSPARENT_OVERLAY_LABELS {
                 if let Some(win) = app.get_webview_window(label) {
                     platform::disable_rounding(&win);
                     let _ = win.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
@@ -271,6 +272,9 @@ fn main() {
             translate::save_settings_section,
             translate::save_theme,
             translate::save_history_enabled,
+            appearance::save_appearance,
+            appearance::reset_appearance,
+            appearance::pick_background_image,
             translate::set_selection_dot,
             vocab::record_history,
             vocab::list_history,
@@ -346,9 +350,11 @@ fn main() {
                         theme,
                         tauri::Theme::Dark
                     ));
-                    for (_label, window) in app_handle.webview_windows() {
-                        // 无标题栏的透明弹窗（main/icon/screenshot）跳过，避免无谓的 NC 重算
-                        if !window.is_decorated().unwrap_or(false) {
+                    for (label, window) in app_handle.webview_windows() {
+                        // 无标题栏与透明浮层窗（main/icon/screenshot/hud）跳过，避免无谓的 NC 重算或黑框回归
+                        if windows::is_transparent_overlay_label(&label)
+                            || !window.is_decorated().unwrap_or(false)
+                        {
                             continue;
                         }
                         let Ok(hwnd) = window.hwnd() else {

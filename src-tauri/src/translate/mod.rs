@@ -46,6 +46,9 @@ pub struct AppConfig {
     /// 外观主题："system"（跟随系统）| "light" | "dark"
     #[serde(default = "default_theme")]
     pub theme: String,
+    /// 外观配色与窗口背景配置（仅常规窗口生效，透明浮层窗忽略）
+    #[serde(default)]
+    pub appearance: crate::appearance::AppearanceConfig,
     /// 划词轻提示开关：开=静置后弹半透明小点，关=仅快捷键（不出点）。快捷键 icon_hotkey 翻转
     #[serde(default = "default_selection_dot", alias = "selection_icon")]
     pub selection_dot: bool,
@@ -294,6 +297,7 @@ impl Default for AppConfig {
             selection_dot: default_selection_dot(),
             dot_guide_shown: false,
             theme: default_theme(),
+            appearance: crate::appearance::AppearanceConfig::default(),
             mdx_dicts: Vec::new(),
             dict_sources: default_dict_sources(),
             sentence_order: vec!["niutrans".into(), "deepl".into()],
@@ -304,7 +308,7 @@ impl Default for AppConfig {
     }
 }
 
-type SharedConfig = Mutex<AppConfig>;
+pub(crate) type SharedConfig = Mutex<AppConfig>;
 
 /// 落盘串行锁：写盘顺序与内存修改顺序一致；配置锁内绝不做磁盘 I/O（杀软/系统卡住写盘会冻住所有读配置路径）
 static CONFIG_WRITE: Mutex<()> = Mutex::new(());
@@ -426,6 +430,7 @@ pub fn load_config(app: &AppHandle) -> AppConfig {
     migrate_sources(&mut cfg);
     migrate_dict_sources(&mut cfg);
     migrate_sentence_config(&mut cfg);
+    crate::appearance::sanitize_loaded(&mut cfg.appearance);
     cfg
 }
 
@@ -750,6 +755,24 @@ pub fn save_theme(app: AppHandle, state: State<SharedConfig>, theme: String) -> 
             return Ok(());
         }
         guard.theme = theme;
+        guard.clone()
+    };
+    write_config(&path, &snapshot)?;
+    let _ = app.emit("theme-changed", &snapshot.theme);
+    Ok(())
+}
+
+/// 持久化外观配色与背景配置（不碰快捷键、不发 config-changed；调用方负责广播 appearance-changed）
+pub(crate) fn save_appearance_config(
+    app: &AppHandle,
+    state: &State<SharedConfig>,
+    appearance: crate::appearance::AppearanceConfig,
+) -> Result<(), String> {
+    let path = config_path(app).ok_or("无法定位配置目录")?;
+    let _write = CONFIG_WRITE.lock();
+    let snapshot = {
+        let mut guard = state.lock();
+        guard.appearance = appearance;
         guard.clone()
     };
     write_config(&path, &snapshot)

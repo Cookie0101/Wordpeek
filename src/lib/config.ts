@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  AppearanceConfig,
   CustomDeeplConfig,
   DictSourceConfig,
   MdxDictConfig,
@@ -44,6 +45,21 @@ export function saveTheme(theme: "system" | "light" | "dark") {
 /** 开关本地查词历史记录（关闭后不写入新历史，生词本仍可正常使用） */
 export function saveHistoryEnabled(enabled: boolean) {
   return invoke("save_history_enabled", { enabled });
+}
+
+/** 保存外观配色与窗口背景配置，后端校验落盘并广播 appearance-changed */
+export function saveAppearance(appearance: AppearanceConfig) {
+  return invoke<AppearanceConfig>("save_appearance", { appearance });
+}
+
+/** 一键恢复默认外观配色与背景，后端落盘并广播 appearance-changed */
+export function resetAppearance() {
+  return invoke<AppearanceConfig>("reset_appearance");
+}
+
+/** 弹出系统文件选择器选取背景图片，后端等比缩放并编码为安全 PNG data URL */
+export function pickBackgroundImage() {
+  return invoke<string | null>("pick_background_image");
 }
 
 /** 设置页直接开关划词轻提示（同步托盘与小点显隐） */

@@ -6,6 +6,7 @@ import TranslateTab from "./components/TranslateTab";
 import HotkeyTab from "./components/HotkeyTab";
 import VocabTab from "./components/VocabTab";
 import GlossaryTab from "./components/GlossaryTab";
+import AppearanceTab from "./components/AppearanceTab";
 import ThemeIcons from "./components/ThemeIcons";
 import PermTab from "./components/PermTab";
 import AboutTab from "./components/AboutTab";
@@ -16,6 +17,7 @@ const SECTIONS: { id: SettingsSection; label: string }[] = [
   { id: "hotkey", label: "常规与快捷键" },
   { id: "vocab", label: "历史与生词" },
   { id: "glossary", label: "术语表" },
+  { id: "appearance", label: "外观" },
   ...(IS_MAC ? [{ id: "perm" as const, label: "系统权限" }] : []),
   { id: "about", label: "关于" },
 ];
@@ -52,8 +54,8 @@ export default function SettingsPage() {
             {it.label}
           </button>
         ))}
-        {/* 主题留在菜单底部：三档图标直接切换，不占一个一级菜单 */}
-        <ThemeIcons value={f.theme} onChange={f.setTheme} />
+        {/* 主题留在菜单底部：三档图标直接切换，并与「外观」页实时双向同步 */}
+        <ThemeIcons value={f.theme} onChange={f.changeTheme} />
       </div>
 
       <div className={s.content}>
@@ -62,6 +64,7 @@ export default function SettingsPage() {
           {section === "hotkey" && <HotkeyTab f={f} />}
           {section === "vocab" && <VocabTab f={f} />}
           {section === "glossary" && <GlossaryTab />}
+          {section === "appearance" && <AppearanceTab f={f} />}
           {section === "perm" && IS_MAC && <PermTab />}
           {/* 常驻不卸载：切 tab 回来时更新检查/下载进度仍在（下载中切走再回来不重置） */}
           <div hidden={section !== "about"}>

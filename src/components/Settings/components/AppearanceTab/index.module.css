@@ -1,0 +1,444 @@
+/* 「外观」设置页专属样式：严格沿用 global.css token 与 4px 间距网格 */
+
+.sectionGap {
+  margin-top: 14px;
+}
+
+/* 主题三档卡片 */
+.themeGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.themeCard {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--paper-raised);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.themeCard:hover {
+  border-color: var(--line-strong);
+  background: var(--wash);
+}
+.themeCard.active {
+  border-color: var(--accent-line);
+  background: var(--accent-wash);
+}
+.themeCardTitle {
+  font-size: var(--t-small);
+  font-weight: 600;
+  color: var(--ink);
+}
+.themeCard.active .themeCardTitle {
+  color: var(--accent);
+}
+.themeCardDesc {
+  font-size: var(--t-micro);
+  color: var(--ink-3);
+}
+
+/* 6 套精选配色 3×2 网格 */
+.paletteGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px;
+}
+.paletteCard {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--paper-raised);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.paletteCard:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--wash);
+}
+.paletteCard.active {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+}
+.swatchDot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  flex: 0 0 16px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+}
+.paletteMeta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.paletteName {
+  font-size: var(--t-small);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink);
+}
+.paletteCard.active .paletteName {
+  color: var(--accent);
+}
+.paletteHint {
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 自定义强调色区 */
+.customRow {
+  border-top: 1px solid var(--line);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.customHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.customTitle {
+  font-size: var(--t-small);
+  font-weight: 600;
+  color: var(--ink);
+}
+.customBadge {
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  background: var(--accent-wash);
+  color: var(--accent);
+  font-size: var(--t-micro);
+  font-weight: 600;
+  line-height: 18px;
+}
+.customControls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.colorPickerWrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--paper-raised);
+  overflow: hidden;
+  cursor: pointer;
+}
+.colorPicker {
+  width: 38px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+.hexInput {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--t-small);
+  outline: none;
+}
+.hexInput:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-wash);
+}
+.inlineError {
+  color: var(--danger);
+  font-size: var(--t-micro);
+  line-height: 1.4;
+}
+
+/* 背景风格选择器 */
+.bgGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px;
+}
+.bgCard {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--paper-raised);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.bgCard:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--wash);
+}
+.bgCard.active {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+}
+.bgThumb {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-xs);
+  flex: 0 0 24px;
+  border: 1px solid var(--line);
+  box-sizing: border-box;
+}
+.bgThumb_solid {
+  background: var(--paper);
+}
+.bgThumb_paper {
+  background: linear-gradient(145deg, #fcf8ed 0%, #efe4cc 100%);
+}
+.bgThumb_mist {
+  background:
+    radial-gradient(circle at 20% 20%, color-mix(in srgb, var(--accent) 45%, transparent), transparent 65%),
+    radial-gradient(circle at 85% 85%, color-mix(in srgb, var(--accent) 30%, transparent), transparent 65%),
+    var(--paper);
+}
+.bgThumb_tint {
+  background: color-mix(in srgb, var(--accent) 18%, var(--paper));
+}
+.bgThumb_image {
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--accent) 32%, var(--wash)) 0%, var(--paper) 100%);
+}
+.bgMeta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.bgName {
+  font-size: var(--t-small);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink);
+}
+.bgCard.active .bgName {
+  color: var(--accent);
+}
+.bgDesc {
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: var(--ink-3);
+}
+
+/* 自定义背景图配置区 */
+.imagePanel {
+  border-top: 1px solid var(--line);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.imageRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.imageThumbBox {
+  width: 68px;
+  height: 46px;
+  flex: 0 0 68px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--line);
+  background: var(--wash);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.imageThumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.imageEmpty {
+  font-size: 10.5px;
+  color: var(--ink-3);
+}
+.imageActions {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.imageBtnRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.imageHint {
+  font-size: var(--t-micro);
+  color: var(--ink-3);
+  line-height: 1.4;
+}
+.sliderRow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sliderHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--t-micro);
+  color: var(--ink-2);
+}
+.sliderVal {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  font-weight: 600;
+}
+.slider {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--accent-solid);
+  cursor: pointer;
+}
+
+/* 浅 / 深色实时预览双卡 */
+.previewGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.previewCol {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.previewLabel {
+  font-size: var(--t-micro);
+  color: var(--ink-3);
+  padding-left: 2px;
+}
+.previewCard {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid;
+  border-radius: var(--r-md);
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.previewBgLayer {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+.previewHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.previewBrand {
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.previewBeta {
+  padding: 0 5px;
+  border-radius: var(--r-pill);
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 15px;
+}
+.previewSource {
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  font-size: 9.5px;
+  line-height: 15px;
+}
+.previewWord {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.previewHeadword {
+  font-family: var(--font-read);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.previewPhonetic {
+  font-family: var(--font-read);
+  font-style: italic;
+  font-size: 10.5px;
+}
+.previewSense {
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.previewPos {
+  font-style: italic;
+  margin-right: 4px;
+}
+.previewChips {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 2px;
+}
+.previewTag {
+  padding: 0 6px;
+  border: 1px solid;
+  border-radius: var(--r-pill);
+  font-size: 10px;
+  line-height: 16px;
+  font-weight: 600;
+}
+.previewBtn {
+  padding: 1px 8px;
+  border-radius: var(--r-xs);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+}

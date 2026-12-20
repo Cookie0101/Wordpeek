@@ -3,6 +3,8 @@
 
 /* 窗口底色 = 菜单原底色（外壳灰）；菜单本身不再有底，只留选中高亮 */
 .layout {
+  position: relative;
+  isolation: isolate;
   height: 100%;
   box-sizing: border-box;
   background: var(--wash);
@@ -11,6 +13,18 @@
   color: var(--ink);
   font: var(--t-body) / 1.65 var(--font-ui);
   display: flex;
+}
+:global(:root:not([data-transparent="true"])) .layout::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: var(--app-bg-layer, none);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  opacity: calc(var(--app-bg-opacity, 0) * 0.45);
 }
 
 /* 菜单窄而安静：直接坐在窗口底上（无面板、无描边），选中项用抬起面 + 左侧 3px 竖条 */
@@ -62,18 +76,36 @@
 }
 
 .content {
+  position: relative;
+  isolation: isolate;
   flex: 1;
   min-width: 0;
+  background: var(--paper);
+  border-radius: var(--r-md);
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }
+:global(:root:not([data-transparent="true"])) .content::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background-image: var(--app-bg-layer, none);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  opacity: var(--app-bg-opacity, 0);
+}
 
-/* 内容白卡片：tab 行留在卡片外的窗口底上，卡片只包表单 */
+/* 内容白卡片：滚动内容在固定柔和背景层之上流畅滑动 */
 .card {
-  position: relative; /* 关于页右下角的吉祥物靠它定位 */
+  position: relative;
   flex: 1;
   min-height: 0;
-  background: var(--paper);
+  background: transparent;
   border: 1px solid var(--hairline);
   border-radius: var(--r-md);
   padding: 20px 24px 16px;
@@ -315,13 +347,16 @@
   cursor: default;
 }
 
-/* 源配置手风琴：一个描边圆角盒子里装几行源，行间细线分隔（参考样式 */
+/* 源配置手风琴：一个描边圆角盒子里装几行源，行间细线分隔 */
 .accList {
-  /* 不透明：右下角吉祥物只在该露出的空白处出现，不从行间透上来 */
   background: var(--paper);
   border: 1px solid var(--line);
   border-radius: var(--r-md);
   overflow: hidden; /* 首行 hover 底色不冒出圆角 */
+}
+:global(:root:not([data-transparent="true"])[data-bg-style="image"]) .accList,
+:global(:root:not([data-transparent="true"])[data-bg-style="mist"]) .accList {
+  background: color-mix(in srgb, var(--paper) 88%, transparent);
 }
 .accList + .groupTitle {
   margin-top: 14px;

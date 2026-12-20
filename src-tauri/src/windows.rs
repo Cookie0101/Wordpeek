@@ -5,6 +5,15 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::geometry;
 
+/// 透明无边框浮层窗口白名单（划词小点 / 截图遮罩 / HUD）：
+/// 严禁设置原生主题重绘、标题栏底色或非透明背景，防止 Windows WebView2 退化成深色黑框
+pub(crate) const TRANSPARENT_OVERLAY_LABELS: [&str; 3] = ["icon", "screenshot", "hud"];
+
+/// 判断窗口标签是否属于透明无边框浮层窗
+pub(crate) fn is_transparent_overlay_label(label: &str) -> bool {
+    matches!(label, "icon" | "screenshot" | "hud")
+}
+
 /// set_size 后回读确认：tao 收到 WM_DPICHANGED 会往事件循环异步排「保持逻辑尺寸」重设任务，
 /// 可能覆盖刚 set 的值；被改就重设，尺寸落地（±1px）或重试耗尽才返回。
 /// 与前端 selection 处理器的「outerSize 连续两次稳定」轮询是同一套对付 churn 的思路
@@ -171,7 +180,11 @@ fn spawn_or_show_window(
         }
         match builder.build() {
             Ok(win) => {
-                if borderless {
+                if borderless || is_transparent_overlay_label(&owned_label) {
+                    // Windows 上无边框透明窗（含按需创建的 hud）必须同步关闭 Win11 系统圆角并锁死透明底色，
+                    // 避免 DWM 叠出圆角或深色黑框
+                    #[cfg(windows)]
+                    crate::platform::disable_rounding(&win);
                     let _ = win.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
                 }
                 center_window(&win);
@@ -211,8 +224,8 @@ pub(crate) fn hud_take_text() -> Option<String> {
 /// Win10 及更早不认这些属性，调用失败静默忽略
 #[tauri::command]
 pub(crate) fn set_caption_color(window: tauri::WebviewWindow, bg: String, fg: String) {
-    // 无边框透明小窗（划词弹窗/图标/截图/HUD）没有 NC 区域，不用管
-    if !window.is_decorated().unwrap_or(false) {
+    // 无边框透明小窗（划词弹窗/图标/截图/HUD）没有 NC 区域，严禁写入 DWM 标题栏颜色
+    if is_transparent_overlay_label(window.label()) || !window.is_decorated().unwrap_or(false) {
         return;
     }
     #[cfg(windows)]
@@ -299,4 +312,87 @@ pub(crate) fn open_input_window(app: &AppHandle) {
         false,
         false,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transparent_overlay_label_matches_only_overlay_windows() {
+        for label in TRANSPARENT_OVERLAY_LABELS {
+            assert!(is_transparent_overlay_label(label), "{label} 应判为透明浮层窗");
+        }
+        assert!(is_transparent_overlay_label("icon"));
+        assert!(is_transparent_overlay_label("screenshot"));
+        assert!(is_transparent_overlay_label("hud"));
+
+        for regular in ["main", "settings", "input", "", "ICON", "overlay"] {
+            assert!(
+                !is_transparent_overlay_label(regular),
+                "{regular:?} 不应判为透明浮层窗"
+            );
+        }
+    }
+
+    fn assert_transparent_windows_in_config(raw: &str, file_name: &str) {
+        let doc: serde_json::Value =
+            serde_json::from_str(raw).unwrap_or_else(|e| panic!("{file_name} 解析失败: {e}"));
+        let windows = doc["app"]["windows"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{file_name} 缺少 app.windows 数组"));
+
+        let icon = windows
+            .iter()
+            .find(|w| w["label"].as_str() == Some("icon"))
+            .unwrap_or_else(|| panic!("{file_name} 缺少 icon 窗口配置"));
+        assert_eq!(icon["width"].as_u64(), Some(36), "{file_name} icon 宽度必须为 36");
+        assert_eq!(icon["height"].as_u64(), Some(36), "{file_name} icon 高度必须为 36");
+        assert_eq!(icon["transparent"].as_bool(), Some(true), "{file_name} icon 必须 transparent: true");
+        assert_eq!(icon["decorations"].as_bool(), Some(false), "{file_name} icon 必须 decorations: false");
+        assert_eq!(icon["shadow"].as_bool(), Some(false), "{file_name} icon 必须 shadow: false");
+        assert_eq!(icon["resizable"].as_bool(), Some(false), "{file_name} icon 必须 resizable: false");
+        assert_eq!(icon["url"].as_str(), Some("/?page=icon"), "{file_name} icon URL 必须为 /?page=icon");
+
+        let screenshot = windows
+            .iter()
+            .find(|w| w["label"].as_str() == Some("screenshot"))
+            .unwrap_or_else(|| panic!("{file_name} 缺少 screenshot 窗口配置"));
+        assert_eq!(
+            screenshot["transparent"].as_bool(),
+            Some(true),
+            "{file_name} screenshot 必须 transparent: true"
+        );
+        assert_eq!(
+            screenshot["decorations"].as_bool(),
+            Some(false),
+            "{file_name} screenshot 必须 decorations: false"
+        );
+        assert_eq!(
+            screenshot["shadow"].as_bool(),
+            Some(false),
+            "{file_name} screenshot 必须 shadow: false"
+        );
+        assert_eq!(
+            screenshot["url"].as_str(),
+            Some("/?page=screenshot"),
+            "{file_name} screenshot URL 必须为 /?page=screenshot"
+        );
+    }
+
+    #[test]
+    fn tauri_configs_preserve_transparent_overlay_window_invariants() {
+        let base_conf = include_str!("../tauri.conf.json");
+        let win_conf = include_str!("../tauri.windows.conf.json");
+        assert_transparent_windows_in_config(base_conf, "tauri.conf.json");
+        assert_transparent_windows_in_config(win_conf, "tauri.windows.conf.json");
+
+        // CSP 必须放行 img-src data: 以支持本地编码的背景图与截图定格图
+        let doc: serde_json::Value = serde_json::from_str(base_conf).unwrap();
+        let csp = doc["app"]["security"]["csp"].as_str().unwrap_or("");
+        assert!(
+            csp.contains("img-src") && csp.contains("data:"),
+            "tauri.conf.json CSP 应允许 data: 图片: {csp}"
+        );
+    }
 }
