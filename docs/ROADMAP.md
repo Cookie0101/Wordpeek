@@ -20,14 +20,14 @@
 
 ## 第二阶段 · 阅读与学习
 
-以下是产品提案，建议逐项验证后再决定是否发布。
+第二阶段 4 项功能已完成代码实现、跨轨道集成与前后端自动化测试（前端 8 个测试文件 39 项用例、Rust 121 项单元测试全部通过），建议结合实机界面观感复核后再决定是否发布。
 
-| 顺序 | 功能 | 首版验收 |
-| --- | --- | --- |
-| 1 | PDF 论文文本整理 | 支持预览和还原，合并段内断行，保留段落、公式和原有连字符。用 integri- 换行 ty 与 state-of-the-art 做回归 |
-| 2 | 本地历史与生词本 | 历史可关闭、搜索和清空，收藏可单独保留，导出 UTF-8 TSV 后可导入 Anki。默认不保存截图原图 |
-| 3 | 专业术语表 | 可按项目维护术语，标注命中项，保留原始译文供比对 |
-| 4 | 外观配色与背景 | 延续变更日志中的计划，支持恢复默认，验证浅色、深色和透明小点窗口 |
+| 顺序 | 功能 | 状态 | 实现与验收摘要 |
+| --- | --- | --- | --- |
+| 1 | PDF 论文文本整理 | 已完成代码与自动测试 | [后端整理引擎](../src-tauri/src/selection/normalize.rs) 与 [前端状态机](../src/lib/pdfText.ts) 同源实现预览、应用与还原重译；覆盖 `integri-` 换行 `ty`、`state-of-the-art` 复合连字符、段落/列表与数学公式保护 |
+| 2 | 本地历史与生词本 | 已完成代码与自动测试 | [独立存储](../src-tauri/src/vocab.rs) 与 [设置管理页](../src/components/Settings/components/VocabTab/index.tsx) 支持关闭历史、搜索、清空且保留生词本、UTF-8 Anki TSV 导出；前后端双守卫禁止保存截图原图 |
+| 3 | 专业术语表 | 已完成代码与自动测试 | [术语匹配引擎](../src-tauri/src/glossary.rs)、[命中比对组件](../src/components/GlossaryHits/index.tsx) 与 [术语管理页](../src/components/Settings/components/GlossaryTab/index.tsx) 支持按项目维护与批量导入，标注命中并保留原始译文供比对 |
+| 4 | 外观配色与背景 | 已完成代码与自动测试 | [外观配置](../src-tauri/src/appearance.rs)、[对比度引擎](../src/lib/appearance.ts) 与 [外观设置页](../src/components/Settings/components/AppearanceTab/index.tsx) 支持 6 套预设/自定义强调色、5 种背景风格与一键恢复默认；完成浅/深主题及 `icon / screenshot / hud` 透明窗防黑框回归审计与守卫测试 |
 
 ## 本地待办来源与取舍
 
