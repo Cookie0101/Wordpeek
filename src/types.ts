@@ -29,6 +29,21 @@ export interface PickedMdx {
   count: number;
 }
 
+/** 小牛翻译配置项（与后端 NiutransConfig 对应） */
+export interface NiutransConfig {
+  api_key: string;
+  enabled: boolean;
+}
+
+/** 用户自定义自建 DeepL / DeepLX 端点（与后端 CustomDeeplConfig 对应） */
+export interface CustomDeeplConfig {
+  id: string;
+  name: string;
+  endpoint: string;
+  token: string;
+  enabled: boolean;
+}
+
 /** 配置文件结构（与后端 AppConfig 对应，snake_case） */
 export interface AppConfig {
   source: string;
@@ -38,6 +53,12 @@ export interface AppConfig {
   mdx_dicts?: MdxDictConfig[];
   /** 内置单词词典源顺序与在线/离线缓存模式（有道 / 剑桥 / 欧路） */
   dict_sources?: DictSourceConfig[];
+  /** 句子翻译优先级顺序（custom:<id> / niutrans / deepl，必应永远兜底在末位） */
+  sentence_order?: string[];
+  /** 小牛翻译配置 */
+  niutrans?: NiutransConfig;
+  /** 自定义自建 DeepL / DeepLX 端点列表 */
+  custom_deepls?: CustomDeeplConfig[];
   hotkey: string;
   screenshot_hotkey: string;
   ocr_lang: string;

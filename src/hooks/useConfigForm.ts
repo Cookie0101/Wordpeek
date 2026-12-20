@@ -1,9 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { AppConfig, DictMode, DictSourceConfig, MdxDictConfig } from "../types";
+import type {
+  AppConfig,
+  CustomDeeplConfig,
+  DictMode,
+  DictSourceConfig,
+  MdxDictConfig,
+  NiutransConfig,
+} from "../types";
 import {
-  saveSources,
+  saveSentenceConfig,
   saveSettings,
   setSelectionDot as saveSelectionDot,
   getFailedHotkeys,
@@ -22,6 +29,31 @@ const DEFAULT_DICT_SOURCES: DictSourceConfig[] = [
   { id: "cambridge", mode: "offline_first" },
   { id: "eudic", mode: "offline_first" },
 ];
+
+const DEFAULT_NIUTRANS: NiutransConfig = { api_key: "", enabled: false };
+
+function normalizeSentenceOrder(
+  raw: string[] | undefined,
+  customs: CustomDeeplConfig[]
+): string[] {
+  const validCustoms = customs.map((c) => `custom:${c.id}`);
+  const validSet = new Set(["niutrans", "deepl", ...validCustoms]);
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const id of raw ?? []) {
+    if (validSet.has(id) && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  for (const id of [...validCustoms, "niutrans", "deepl"]) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
 
 export type SettingsSection = "translate" | "hotkey" | "perm" | "about";
 export type HotkeyField = "hotkey" | "iconHotkey" | "inputHotkey" | "screenshotHotkey";
@@ -51,6 +83,9 @@ export const REPO_URL = "https://github.com/Cookie0101/Wordpeek";
 export function useConfigForm() {
   // 句子翻译源：默认只有必应；勾选 DeepL 后变成 ["deepl"]（必应仍在链尾兜底）
   const [sources, setSources] = useState<string[]>(["bing"]);
+  const [sentenceOrder, setSentenceOrder] = useState<string[]>(["niutrans", "deepl"]);
+  const [niutrans, setNiutrans] = useState<NiutransConfig>(DEFAULT_NIUTRANS);
+  const [customDeepls, setCustomDeepls] = useState<CustomDeeplConfig[]>([]);
   // 本地离线 .mdx 词典与内置在线/缓存词典配置
   const [mdxDicts, setMdxDicts] = useState<MdxDictConfig[]>([]);
   const [dictSources, setDictSources] = useState<DictSourceConfig[]>(DEFAULT_DICT_SOURCES);
@@ -88,6 +123,10 @@ export function useConfigForm() {
               ? cfg.sources
               : ["bing"]
           );
+          const loadedCustoms = Array.isArray(cfg.custom_deepls) ? cfg.custom_deepls : [];
+          setCustomDeepls(loadedCustoms);
+          setNiutrans(cfg.niutrans ?? DEFAULT_NIUTRANS);
+          setSentenceOrder(normalizeSentenceOrder(cfg.sentence_order, loadedCustoms));
           setMdxDicts(Array.isArray(cfg.mdx_dicts) ? cfg.mdx_dicts : []);
           setDictSources(
             Array.isArray(cfg.dict_sources) && cfg.dict_sources.length > 0
@@ -275,11 +314,94 @@ export function useConfigForm() {
     }
   };
 
-  // DeepL 勾选开关：勾上 = DeepL 优先、必应兜底；取消 = 只走必应（必应不可关，所以永远至少有一个句子源）
+  const persistSentence = (
+    nextSources: string[],
+    nextOrder: string[],
+    nextNiutrans: NiutransConfig,
+    nextCustoms: CustomDeeplConfig[],
+    notice?: string
+  ) => {
+    if (loadFailed) return Promise.resolve(false);
+    const prev = { sources, sentenceOrder, niutrans, customDeepls };
+    const normOrder = normalizeSentenceOrder(nextOrder, nextCustoms);
+    setSources(nextSources);
+    setSentenceOrder(normOrder);
+    setNiutrans(nextNiutrans);
+    setCustomDeepls(nextCustoms);
+    setSaveError("");
+    return saveSentenceConfig({
+      sources: nextSources,
+      sentenceOrder: normOrder,
+      niutrans: nextNiutrans,
+      customDeepls: nextCustoms,
+    })
+      .then(() => {
+        flashSaved();
+        if (notice) flashNotice(notice);
+        return true;
+      })
+      .catch((e) => {
+        setSources(prev.sources);
+        setSentenceOrder(prev.sentenceOrder);
+        setNiutrans(prev.niutrans);
+        setCustomDeepls(prev.customDeepls);
+        setSaveError(String(e));
+        return false;
+      });
+  };
+
+  // DeepL 免费源开关：勾上 = DeepL 进入句子链；取消 = 跳过免费 DeepL（必应仍在链尾兜底）
   const toggleDeepl = (on: boolean) => {
     const next = [on ? "deepl" : "bing"];
-    setSources(next);
-    saveSources(next).catch((e) => setSaveError(String(e)));
+    void persistSentence(next, sentenceOrder, niutrans, customDeepls);
+  };
+
+  const updateNiutrans = (next: NiutransConfig, notice?: string) => {
+    return persistSentence(sources, sentenceOrder, next, customDeepls, notice);
+  };
+
+  const addCustomDeepl = (): string | null => {
+    if (loadFailed) return null;
+    const id = `deeplx-${Date.now()}`;
+    const idx = customDeepls.length + 1;
+    const item: CustomDeeplConfig = {
+      id,
+      name: idx === 1 ? "自建 DeepL" : `自建 DeepL ${idx}`,
+      endpoint: "",
+      token: "",
+      enabled: false,
+    };
+    const nextCustoms = [...customDeepls, item];
+    const nextOrder = [`custom:${id}`, ...sentenceOrder];
+    void persistSentence(sources, nextOrder, niutrans, nextCustoms);
+    return id;
+  };
+
+  const updateCustomDeepl = (item: CustomDeeplConfig, notice?: string) => {
+    const nextCustoms = customDeepls.map((c) => (c.id === item.id ? item : c));
+    return persistSentence(sources, sentenceOrder, niutrans, nextCustoms, notice);
+  };
+
+  const removeCustomDeepl = (id: string) => {
+    const target = customDeepls.find((c) => c.id === id);
+    const nextCustoms = customDeepls.filter((c) => c.id !== id);
+    const nextOrder = sentenceOrder.filter((k) => k !== `custom:${id}`);
+    void persistSentence(
+      sources,
+      nextOrder,
+      niutrans,
+      nextCustoms,
+      target ? `已移除「${target.name}」` : undefined
+    );
+  };
+
+  const moveSentenceSource = (key: string, dir: -1 | 1) => {
+    const idx = sentenceOrder.indexOf(key);
+    const to = idx + dir;
+    if (idx < 0 || to < 0 || to >= sentenceOrder.length) return;
+    const nextOrder = [...sentenceOrder];
+    [nextOrder[idx], nextOrder[to]] = [nextOrder[to], nextOrder[idx]];
+    void persistSentence(sources, nextOrder, niutrans, customDeepls);
   };
 
   // 划词轻提示开关：即时落盘并同步托盘
@@ -368,6 +490,9 @@ export function useConfigForm() {
 
   return {
     sources,
+    sentenceOrder,
+    niutrans,
+    customDeepls,
     mdxDicts,
     dictSources,
     cacheStats,
@@ -381,6 +506,11 @@ export function useConfigForm() {
     setDictMode,
     moveDictSource,
     clearCache,
+    updateNiutrans,
+    addCustomDeepl,
+    updateCustomDeepl,
+    removeCustomDeepl,
+    moveSentenceSource,
     hotkey, setHotkey, screenshotHotkey, setScreenshotHotkey,
     inputHotkey, setInputHotkey, iconHotkey, setIconHotkey,
     selectionDot, toggleSelectionDot,

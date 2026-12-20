@@ -1,16 +1,34 @@
 import { useEffect, useState } from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { type ConfigForm } from "../../../../hooks/useConfigForm";
+import { testCustomDeepl, testNiutrans } from "../../../../lib/config";
 import {
   DICT_MODE_OPTIONS,
   DICT_SOURCE_HINTS,
   SOURCE_LABELS,
 } from "../../../../lib/sourceLabels";
-import type { DictMode, MdxDictConfig } from "../../../../types";
+import type {
+  CustomDeeplConfig,
+  DictMode,
+  MdxDictConfig,
+  NiutransConfig,
+} from "../../../../types";
 import s from "../../index.module.css";
 
 function shortFileName(path: string): string {
   const parts = path.split(/[/\\]/);
   return parts[parts.length - 1] || path;
+}
+
+function shortHost(endpoint: string): string {
+  const trimmed = endpoint.trim();
+  if (!trimmed) return "";
+  try {
+    const u = new URL(trimmed);
+    return u.host + (u.pathname && u.pathname !== "/" ? u.pathname : "");
+  } catch {
+    return trimmed;
+  }
 }
 
 function MdxRow({
@@ -123,12 +141,427 @@ function MdxRow({
   );
 }
 
-/** 「翻译源」页：本地离线 MDX 词典 + 内置单词词典（在线/离线缓存双模式）+ 句子翻译 */
+function NiutransRow({
+  config,
+  index,
+  total,
+  open,
+  disabled,
+  onToggleOpen,
+  onMove,
+  onSave,
+}: {
+  config: NiutransConfig;
+  index: number;
+  total: number;
+  open: boolean;
+  disabled: boolean;
+  onToggleOpen: () => void;
+  onMove: (dir: -1 | 1) => void;
+  onSave: (next: NiutransConfig, notice?: string) => Promise<boolean>;
+}) {
+  const [apiKey, setApiKey] = useState(config.api_key);
+  const [showKey, setShowKey] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testMsg, setTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    setApiKey(config.api_key);
+  }, [config.api_key]);
+
+  const hasKey = Boolean(config.api_key.trim());
+  const isActive = config.enabled && hasKey;
+
+  const handleToggle = (checked: boolean) => {
+    if (checked && !hasKey) {
+      if (!open) onToggleOpen();
+      setTestMsg({ ok: false, text: "请先填写 API Key 后保存启用" });
+      return;
+    }
+    void onSave({ ...config, enabled: checked });
+  };
+
+  const handleSave = async () => {
+    const trimmed = apiKey.trim();
+    if (!trimmed) {
+      setTestMsg({ ok: false, text: "请填写小牛翻译 API Key" });
+      return;
+    }
+    const ok = await onSave({ api_key: trimmed, enabled: true }, "小牛翻译配置已保存并启用");
+    if (ok) {
+      setTestMsg(null);
+      if (open) onToggleOpen();
+    }
+  };
+
+  const handleTest = async () => {
+    const trimmed = apiKey.trim();
+    if (!trimmed) {
+      setTestMsg({ ok: false, text: "请先输入 API Key" });
+      return;
+    }
+    setTesting(true);
+    setTestMsg(null);
+    try {
+      const msg = await testNiutrans(trimmed);
+      setTestMsg({ ok: true, text: msg });
+    } catch (err) {
+      setTestMsg({ ok: false, text: String(err) });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  return (
+    <div className={`${s.accItem}${isActive ? "" : ` ${s.off}`}`}>
+      <div className={s.dictRow}>
+        <div className={s.orderBtns}>
+          <button
+            type="button"
+            className={s.orderBtn}
+            disabled={disabled || index === 0}
+            title="上移优先级"
+            aria-label="上移优先级"
+            onClick={() => onMove(-1)}
+          >
+            ↑
+          </button>
+          <button
+            type="button"
+            className={s.orderBtn}
+            disabled={disabled || index === total - 1}
+            title="下移优先级"
+            aria-label="下移优先级"
+            onClick={() => onMove(1)}
+          >
+            ↓
+          </button>
+        </div>
+        <button type="button" className={s.sentenceHeadBtn} onClick={onToggleOpen}>
+          <div className={s.dictName}>
+            {SOURCE_LABELS.niutrans}
+            <span className={s.configTag}>{open ? "收起" : "配置"}</span>
+          </div>
+          <div className={s.dictSub}>
+            {hasKey ? "已填写 Key · 适合整句、长文与中译英" : "需填写 API Key · 点击展开配置"}
+          </div>
+        </button>
+        <label className={s.switch} title={isActive ? "已启用" : "未启用"}>
+          <input
+            type="checkbox"
+            checked={isActive}
+            disabled={disabled}
+            onChange={(e) => handleToggle(e.target.checked)}
+          />
+        </label>
+      </div>
+
+      {open && (
+        <div className={s.accBody}>
+          <div className={s.configForm}>
+            <label className={s.configLabel}>
+              <span>API Key</span>
+              <div className={s.secretWrap}>
+                <input
+                  type={showKey ? "text" : "password"}
+                  className={s.configInput}
+                  value={apiKey}
+                  disabled={disabled}
+                  spellCheck={false}
+                  placeholder="粘贴小牛翻译开放平台 API Key"
+                  onChange={(e) => setApiKey(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className={s.secretToggle}
+                  onClick={() => setShowKey((v) => !v)}
+                >
+                  {showKey ? "隐藏" : "显示"}
+                </button>
+              </div>
+            </label>
+            <div className={s.configHint}>
+              可在{" "}
+              <button
+                type="button"
+                className={s.inlineLink}
+                onClick={() => openUrl("https://niutrans.com/").catch(() => {})}
+              >
+                小牛翻译开放平台
+              </button>{" "}
+              免费申请 Key（每日赠送免费字符额度）。
+            </div>
+            <div className={s.configActions}>
+              <button
+                type="button"
+                className={s.updateBtn}
+                disabled={disabled || testing}
+                onClick={handleTest}
+              >
+                {testing ? "测试中…" : "测试连接"}
+              </button>
+              <button
+                type="button"
+                className={s.saveBtn}
+                disabled={disabled || testing}
+                onClick={handleSave}
+              >
+                保存并启用
+              </button>
+            </div>
+            {testMsg && (
+              <div className={testMsg.ok ? s.testOk : s.testErr}>{testMsg.text}</div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CustomDeeplRow({
+  item,
+  index,
+  total,
+  open,
+  disabled,
+  onToggleOpen,
+  onMove,
+  onSave,
+  onRemove,
+}: {
+  item: CustomDeeplConfig;
+  index: number;
+  total: number;
+  open: boolean;
+  disabled: boolean;
+  onToggleOpen: () => void;
+  onMove: (dir: -1 | 1) => void;
+  onSave: (next: CustomDeeplConfig, notice?: string) => Promise<boolean>;
+  onRemove: () => void;
+}) {
+  const [name, setName] = useState(item.name);
+  const [endpoint, setEndpoint] = useState(item.endpoint);
+  const [token, setToken] = useState(item.token);
+  const [showToken, setShowToken] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testMsg, setTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    setName(item.name);
+    setEndpoint(item.endpoint);
+    setToken(item.token);
+  }, [item.name, item.endpoint, item.token]);
+
+  const hasEndpoint = Boolean(item.endpoint.trim());
+  const isActive = item.enabled && hasEndpoint;
+
+  const handleToggle = (checked: boolean) => {
+    if (checked && !hasEndpoint) {
+      if (!open) onToggleOpen();
+      setTestMsg({ ok: false, text: "请先填写接口地址后保存启用" });
+      return;
+    }
+    void onSave({ ...item, enabled: checked });
+  };
+
+  const handleSave = async () => {
+    const ep = endpoint.trim();
+    if (!ep) {
+      setTestMsg({ ok: false, text: "请填写自建 DeepL / DeepLX 接口地址" });
+      return;
+    }
+    if (!/^https?:\/\//i.test(ep)) {
+      setTestMsg({ ok: false, text: "接口地址需以 http:// 或 https:// 开头" });
+      return;
+    }
+    const cleanName = name.trim() || "自建 DeepL";
+    const ok = await onSave(
+      {
+        ...item,
+        name: cleanName,
+        endpoint: ep,
+        token: token.trim(),
+        enabled: true,
+      },
+      `「${cleanName}」已保存并启用`
+    );
+    if (ok) {
+      setTestMsg(null);
+      if (open) onToggleOpen();
+    }
+  };
+
+  const handleTest = async () => {
+    const ep = endpoint.trim();
+    if (!ep) {
+      setTestMsg({ ok: false, text: "请先填写接口地址" });
+      return;
+    }
+    setTesting(true);
+    setTestMsg(null);
+    try {
+      const msg = await testCustomDeepl(ep, token.trim());
+      setTestMsg({ ok: true, text: msg });
+    } catch (err) {
+      setTestMsg({ ok: false, text: String(err) });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  return (
+    <div className={`${s.accItem}${isActive ? "" : ` ${s.off}`}`}>
+      <div className={s.dictRow}>
+        <div className={s.orderBtns}>
+          <button
+            type="button"
+            className={s.orderBtn}
+            disabled={disabled || index === 0}
+            title="上移优先级"
+            aria-label="上移优先级"
+            onClick={() => onMove(-1)}
+          >
+            ↑
+          </button>
+          <button
+            type="button"
+            className={s.orderBtn}
+            disabled={disabled || index === total - 1}
+            title="下移优先级"
+            aria-label="下移优先级"
+            onClick={() => onMove(1)}
+          >
+            ↓
+          </button>
+        </div>
+        <button type="button" className={s.sentenceHeadBtn} onClick={onToggleOpen}>
+          <div className={s.dictName}>
+            {item.name}
+            <span className={s.configTag}>{open ? "收起" : "配置"}</span>
+          </div>
+          <div className={s.dictSub} title={item.endpoint || undefined}>
+            {hasEndpoint ? shortHost(item.endpoint) : "未填写接口地址 · 点击展开配置"}
+          </div>
+        </button>
+        <label className={s.switch} title={isActive ? "已启用" : "未启用"}>
+          <input
+            type="checkbox"
+            checked={isActive}
+            disabled={disabled}
+            onChange={(e) => handleToggle(e.target.checked)}
+          />
+        </label>
+        <button
+          type="button"
+          className={s.removeBtn}
+          disabled={disabled}
+          title="删除此自定义渠道"
+          aria-label="删除此自定义渠道"
+          onClick={onRemove}
+        >
+          ×
+        </button>
+      </div>
+
+      {open && (
+        <div className={s.accBody}>
+          <div className={s.configForm}>
+            <label className={s.configLabel}>
+              <span>渠道名称</span>
+              <input
+                type="text"
+                className={s.configInput}
+                value={name}
+                disabled={disabled}
+                spellCheck={false}
+                placeholder="例如：自建 DeepLX / 朋友的 DeepL"
+                onChange={(e) => setName(e.target.value)}
+              />
+            </label>
+            <label className={s.configLabel}>
+              <span>接口地址（Endpoint URL）</span>
+              <input
+                type="text"
+                className={s.configInput}
+                value={endpoint}
+                disabled={disabled}
+                spellCheck={false}
+                placeholder="https://example.com/translate 或 .../v2/translate"
+                onChange={(e) => setEndpoint(e.target.value)}
+              />
+            </label>
+            <label className={s.configLabel}>
+              <span>访问 Token（选填）</span>
+              <div className={s.secretWrap}>
+                <input
+                  type={showToken ? "text" : "password"}
+                  className={s.configInput}
+                  value={token}
+                  disabled={disabled}
+                  spellCheck={false}
+                  placeholder="无鉴权可留空"
+                  onChange={(e) => setToken(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className={s.secretToggle}
+                  onClick={() => setShowToken((v) => !v)}
+                >
+                  {showToken ? "隐藏" : "显示"}
+                </button>
+              </div>
+            </label>
+            <div className={s.configHint}>
+              兼容 DeepLX（<code>/translate</code>，默认 Bearer）与官方 / 兼容{" "}
+              <code>/v2/translate</code>（默认 DeepL-Auth-Key）；本机 <code>localhost</code>{" "}
+              自动直连不走代理。
+            </div>
+            <div className={s.configActions}>
+              <button
+                type="button"
+                className={s.updateBtn}
+                disabled={disabled || testing}
+                onClick={handleTest}
+              >
+                {testing ? "测试中…" : "测试连接"}
+              </button>
+              <button
+                type="button"
+                className={s.saveBtn}
+                disabled={disabled || testing}
+                onClick={handleSave}
+              >
+                保存并启用
+              </button>
+            </div>
+            {testMsg && (
+              <div className={testMsg.ok ? s.testOk : s.testErr}>{testMsg.text}</div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 「翻译源」页：本地离线 MDX 词典 + 内置单词词典（在线/离线缓存双模式）+ 句子与长文翻译（支持小牛与自建 DeepL/DeepLX） */
 export default function TranslateTab({ f }: { f: ConfigForm }) {
+  const [expandedKey, setExpandedKey] = useState<string | null>(null);
+
+  const toggleExpand = (key: string) => {
+    setExpandedKey((cur) => (cur === key ? null : key));
+  };
+
+  const handleAddCustomDeepl = () => {
+    const newId = f.addCustomDeepl();
+    if (newId) setExpandedKey(`custom:${newId}`);
+  };
+
   return (
     <>
       <p className={s.sectionHint}>
-        查单词按顺序优先走本地离线词典（&lt;1ms），未命中再查内置词典；整句与长文走底部句子源。
+        查单词优先走本地离线词典（&lt;1ms），未命中再按顺序查内置词典；整句、长文与中译英按下方句子源优先级依次尝试，失败自动降级到必应。
       </p>
 
       <div className={s.groupHeader}>
@@ -237,36 +670,115 @@ export default function TranslateTab({ f }: { f: ConfigForm }) {
         离线优先：先查本地缓存（&lt;0.1ms），未命中再联网并自动缓存；仅离线：完全不联网。
       </div>
 
-      <div className={s.groupTitle} style={{ marginTop: 14 }}>
-        句子翻译
+      <div className={s.groupHeader} style={{ marginTop: 14 }}>
+        <span className={s.groupTitle}>句子与长文翻译（英 ↔ 中）</span>
+        <button
+          type="button"
+          className={s.saveBtn}
+          disabled={f.loadFailed}
+          onClick={handleAddCustomDeepl}
+        >
+          + 添加自建 DeepL
+        </button>
       </div>
       <div className={s.accList}>
-        <div className={s.accItem}>
-          <div className={s.accHead}>
-            <span className={s.accTitle + " " + s.accStatic}>
-              {SOURCE_LABELS.deepl}
-              <span className={s.permHint}>优先使用 · 免 Key（有 IP 频控）</span>
-            </span>
-            <label className={s.switch}>
-              {/* 勾选 = 句子优先走 DeepL（必应仍在链尾兜底）；不勾 = 只走必应 */}
-              <input
-                type="checkbox"
-                checked={f.sources.includes("deepl")}
+        {f.sentenceOrder.map((key, idx) => {
+          if (key === "niutrans") {
+            return (
+              <NiutransRow
+                key="niutrans"
+                config={f.niutrans}
+                index={idx}
+                total={f.sentenceOrder.length}
+                open={expandedKey === "niutrans"}
                 disabled={f.loadFailed}
-                onChange={(e) => f.toggleDeepl(e.target.checked)}
+                onToggleOpen={() => toggleExpand("niutrans")}
+                onMove={(dir) => f.moveSentenceSource("niutrans", dir)}
+                onSave={f.updateNiutrans}
               />
-            </label>
-            <span className={s.accChevronEmpty} />
-          </div>
-        </div>
-        {/* 必应：默认句子源，同时是整条链的兜底，不可关 */}
+            );
+          }
+
+          if (key.startsWith("custom:")) {
+            const cid = key.slice("custom:".length);
+            const item = f.customDeepls.find((c) => c.id === cid);
+            if (!item) return null;
+            return (
+              <CustomDeeplRow
+                key={key}
+                item={item}
+                index={idx}
+                total={f.sentenceOrder.length}
+                open={expandedKey === key}
+                disabled={f.loadFailed}
+                onToggleOpen={() => toggleExpand(key)}
+                onMove={(dir) => f.moveSentenceSource(key, dir)}
+                onSave={f.updateCustomDeepl}
+                onRemove={() => {
+                  if (expandedKey === key) setExpandedKey(null);
+                  f.removeCustomDeepl(cid);
+                }}
+              />
+            );
+          }
+
+          if (key === "deepl") {
+            const on = f.sources.includes("deepl");
+            return (
+              <div key="deepl" className={`${s.accItem}${on ? "" : ` ${s.off}`}`}>
+                <div className={s.dictRow}>
+                  <div className={s.orderBtns}>
+                    <button
+                      type="button"
+                      className={s.orderBtn}
+                      disabled={f.loadFailed || idx === 0}
+                      title="上移优先级"
+                      aria-label="上移优先级"
+                      onClick={() => f.moveSentenceSource("deepl", -1)}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      className={s.orderBtn}
+                      disabled={f.loadFailed || idx === f.sentenceOrder.length - 1}
+                      title="下移优先级"
+                      aria-label="下移优先级"
+                      onClick={() => f.moveSentenceSource("deepl", 1)}
+                    >
+                      ↓
+                    </button>
+                  </div>
+                  <div className={s.dictInfo}>
+                    <div className={s.dictName}>{SOURCE_LABELS.deepl}</div>
+                    <div className={s.dictSub}>官方免费 · 免 Key（有 IP 频控）</div>
+                  </div>
+                  <label className={s.switch} title={on ? "已启用" : "已停用"}>
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      disabled={f.loadFailed}
+                      onChange={(e) => f.toggleDeepl(e.target.checked)}
+                    />
+                  </label>
+                </div>
+              </div>
+            );
+          }
+
+          return null;
+        })}
+
+        {/* 必应：默认句子源，同时永远是整条链的兜底，不可关 */}
         <div className={`${s.accItem} ${s.permItem}`}>
-          <div className={s.accHead}>
-            <span className={s.accTitle + " " + s.accStatic}>
-              {SOURCE_LABELS.bing}
-              <span className={s.permHint}>默认 · 自动兜底</span>
-            </span>
-            <span className={s.accChevronEmpty} />
+          <div className={s.dictRow}>
+            <div className={s.bingPin} title="固定在链尾兜底">
+              兜底
+            </div>
+            <div className={s.dictInfo}>
+              <div className={s.dictName}>{SOURCE_LABELS.bing}</div>
+              <div className={s.dictSub}>免 Key · 上方渠道均未启用或失败时自动接管</div>
+            </div>
           </div>
         </div>
       </div>
@@ -285,4 +797,5 @@ export default function TranslateTab({ f }: { f: ConfigForm }) {
     </>
   );
 }
+
 

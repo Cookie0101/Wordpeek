@@ -1,5 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { DictSourceConfig, MdxDictConfig, PickedMdx } from "../types";
+import type {
+  CustomDeeplConfig,
+  DictSourceConfig,
+  MdxDictConfig,
+  NiutransConfig,
+  PickedMdx,
+} from "../types";
 
 /** 各设置模块独立落盘：每处只写自己的字段，互不覆盖（后端按模块合成写盘） */
 
@@ -88,4 +94,24 @@ export function getDictCacheStats() {
 /** 清空指定内置词典的本地离线缓存 */
 export function clearDictCache(source: string) {
   return invoke("clear_dict_cache", { source });
+}
+
+/** 保存句子翻译完整配置（DeepL 免费开关、优先级顺序、小牛翻译、自建 DeepL/DeepLX 列表） */
+export function saveSentenceConfig(payload: {
+  sources: string[];
+  sentenceOrder: string[];
+  niutrans: NiutransConfig;
+  customDeepls: CustomDeeplConfig[];
+}) {
+  return invoke("save_sentence_config", payload);
+}
+
+/** 测试小牛翻译 API Key 连通性 */
+export function testNiutrans(apiKey: string) {
+  return invoke<string>("test_niutrans", { apiKey });
+}
+
+/** 测试自建 DeepL / DeepLX 端点连通性 */
+export function testCustomDeepl(endpoint: string, token: string) {
+  return invoke<string>("test_custom_deepl", { endpoint, token });
 }

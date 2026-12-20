@@ -7,6 +7,8 @@ export const SOURCE_LABELS: Record<string, string> = {
   cambridge: "剑桥双解",
   eudic: "欧路词典",
   mdx: "本地词典",
+  niutrans: "小牛翻译",
+  custom_deepl: "自建 DeepL",
   deepl: "DeepL 翻译",
   bing: "必应翻译",
 };
