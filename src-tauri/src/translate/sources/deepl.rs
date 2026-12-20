@@ -93,6 +93,7 @@ async fn translate_deepl(text: &str, to: &str) -> Result<WordInfo, String> {
 
     // 通过 stdin 传 JSON body，彻底规避 Windows 32KB 命令行长度上限
     let mut child = cmd
+        .kill_on_drop(true)
         .spawn()
         .map_err(|e| format!("curl 启动失败: {e}"))?;
     if let Some(mut stdin) = child.stdin.take() {

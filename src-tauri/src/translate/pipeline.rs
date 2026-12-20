@@ -5,7 +5,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use tokio::time::Instant;
 
 use parking_lot::Mutex;
 
@@ -180,6 +181,8 @@ pub(crate) fn is_english_dict_candidate(text: &str) -> bool {
 pub(crate) const DICT_SOURCE_TIMEOUT: Duration = Duration::from_secs(6);
 pub(crate) const SENTENCE_SOURCE_TIMEOUT: Duration = Duration::from_secs(12);
 pub(crate) const TOTAL_BUDGET: Duration = Duration::from_secs(20);
+const FALLBACK_RESERVE: Duration = Duration::from_secs(4);
+const MDX_TIMEOUT: Duration = Duration::from_secs(3);
 const MIN_ATTEMPT_BUDGET: Duration = Duration::from_millis(400);
 const COOLDOWN_DURATION: Duration = Duration::from_secs(60);
 
@@ -246,9 +249,34 @@ fn remaining_timeout(deadline: Instant, cap: Duration) -> Option<Duration> {
     }
 }
 
+async fn wait_for_mdx<T>(
+    mut task: tokio::task::JoinHandle<T>,
+    timeout: Duration,
+) -> Option<Result<T, tokio::task::JoinError>> {
+    match tokio::time::timeout(timeout, &mut task).await {
+        Ok(result) => Some(result),
+        Err(_) => {
+            task.abort(); // 尚未调度的查词可取消，已开始的阻塞读取在后台自行结束
+            None
+        }
+    }
+}
+
 pub async fn translate_text(cfg: &AppConfig, text: &str, to: &str) -> Result<WordInfo, String> {
     let to = if to == "en" { "en" } else { "zh" };
+    run_pipeline(cfg, text, to, |source| async move {
+        try_translate(&source, text, cfg, to).await
+    }).await
+}
+
+async fn run_pipeline<F: std::future::Future<Output = Result<WordInfo, String>>>(
+    cfg: &AppConfig,
+    text: &str,
+    to: &str,
+    translate: impl Fn(String) -> F,
+) -> Result<WordInfo, String> {
     let deadline = Instant::now() + TOTAL_BUDGET;
+    let primary_deadline = deadline - FALLBACK_RESERVE;
     let mut errors: Vec<String> = Vec::new();
 
     // 1. 本地离线 MDX 词典（<1ms）：独立宽松过滤，支持 U.S.A. / 4+ 词搭配 / 专业术语与自定义双向词典
@@ -260,7 +288,14 @@ pub async fn translate_text(cfg: &AppConfig, text: &str, to: &str) -> Result<Wor
         {
             let path = dict.path.clone();
             let query = text.to_string();
-            let res = tokio::task::spawn_blocking(move || mdx::lookup_mdx(&path, &query)).await;
+            let Some(timeout) = remaining_timeout(primary_deadline, MDX_TIMEOUT) else {
+                break;
+            };
+            let task = tokio::task::spawn_blocking(move || mdx::lookup_mdx(&path, &query));
+            let Some(res) = wait_for_mdx(task, timeout).await else {
+                errors.push(format!("[{}] 本地查词超时", dict.name));
+                continue;
+            };
             match res {
                 Ok(Ok(Some(hit))) => {
                     return Ok(WordInfo {
@@ -309,12 +344,11 @@ pub async fn translate_text(cfg: &AppConfig, text: &str, to: &str) -> Result<Wor
                 errors.push(format!("[{label}] 近期异常，已临时跳过"));
                 continue;
             }
-            let Some(timeout) = remaining_timeout(deadline, DICT_SOURCE_TIMEOUT) else {
-                errors.push("翻译总耗时已达上限，请检查网络或代理".into());
-                return Err(errors.join("；"));
+            let Some(timeout) = remaining_timeout(primary_deadline, DICT_SOURCE_TIMEOUT) else {
+                break;
             };
 
-            let attempt = tokio::time::timeout(timeout, try_translate(&ds.id, text, cfg, to));
+            let attempt = tokio::time::timeout(timeout, translate(ds.id.clone()));
             match attempt.await {
                 Ok(Ok(mut result)) => {
                     record_success(&ds.id);
@@ -364,7 +398,11 @@ pub async fn translate_text(cfg: &AppConfig, text: &str, to: &str) -> Result<Wor
             errors.push(format!("[{disp}] 近期异常，已临时跳过"));
             continue;
         }
-        let Some(timeout) = remaining_timeout(deadline, SENTENCE_SOURCE_TIMEOUT) else {
+        let attempt_deadline = if is_last { deadline } else { primary_deadline };
+        let Some(timeout) = remaining_timeout(attempt_deadline, SENTENCE_SOURCE_TIMEOUT) else {
+            if !is_last {
+                continue;
+            }
             errors.push("翻译总耗时已达上限，请检查网络或代理".into());
             break;
         };
@@ -403,7 +441,7 @@ pub async fn translate_text(cfg: &AppConfig, text: &str, to: &str) -> Result<Wor
             }
             continue;
         }
-        let attempt = tokio::time::timeout(timeout, try_translate(&src, text, cfg, to));
+        let attempt = tokio::time::timeout(timeout, translate(src.clone()));
         match attempt.await {
             Ok(Ok(result)) => {
                 record_success(&src);
@@ -593,6 +631,44 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn slow_local_lookup_stops_waiting_at_mdx_limit() {
+        let start = Instant::now();
+        let task = tokio::spawn(std::future::pending::<()>());
+        assert!(wait_for_mdx(task, MDX_TIMEOUT).await.is_none());
+        assert!(start.elapsed() >= MDX_TIMEOUT);
+        assert!(start.elapsed() < MDX_TIMEOUT + Duration::from_millis(10));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn slow_dictionaries_leave_time_for_bing() {
+        let mut cfg = AppConfig::default();
+        cfg.sources = vec!["deepl".into()];
+        cfg.dict_sources = default_dict_sources();
+        for source in &mut cfg.dict_sources {
+            source.mode = "online_only".into();
+            record_success(&source.id);
+        }
+        let calls = &std::cell::RefCell::new(Vec::new());
+        let start = Instant::now();
+        let result = run_pipeline(&cfg, "example", "zh", |source| async move {
+            calls.borrow_mut().push(source.to_owned());
+            if source != "bing" {
+                return std::future::pending().await;
+            }
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            Ok(WordInfo { source: source.into(), ..Default::default() })
+        }).await.unwrap();
+        for source in &cfg.dict_sources {
+            record_success(&source.id);
+        }
+        assert_eq!(result.source, "bing");
+        assert_eq!(calls.borrow().len(), 4);
+        assert!(!calls.borrow().iter().any(|s| s == "deepl"));
+        assert!(start.elapsed() >= TOTAL_BUDGET - FALLBACK_RESERVE);
+        assert!(start.elapsed() <= TOTAL_BUDGET);
+    }
+
     #[test]
     fn source_cooldown_trips_on_timeout_and_resets_on_success() {
         let key = "test_cooldown_src";
@@ -610,6 +686,8 @@ mod tests {
         assert!(!is_in_cooldown(key, now));
         record_failure(key, false, "请求失败: connection refused", now);
         assert!(is_in_cooldown(key, now));
+
+        assert!(!is_in_cooldown(key, now + COOLDOWN_DURATION));
 
         // 成功后立即解除冷却
         record_success(key);
