@@ -63,31 +63,41 @@ pub(crate) fn get(source: &str, word: &str) -> Option<WordInfo> {
     map.get(source).and_then(|m| m.get(&key)).cloned()
 }
 
-/// 写入缓存并在后台线程原子落盘，绝不阻塞查词返回
+/// 写入缓存并在后台线程原子落盘，绝不阻塞查词返回。
+/// 锁顺序固定为 `WRITE_LOCK -> stores()`，后台线程落盘前现读最新快照，
+/// 彻底避免并发写入乱序覆盖或清空缓存后被旧写线程“复活”。
 pub(crate) fn put(source: &str, word: &str, info: &WordInfo) {
     let key = norm_key(word);
     if key.is_empty() {
         return;
     }
-    let snapshot = {
+    {
         let mut map = stores().lock();
         ensure_loaded(&mut map, source);
         let bucket = map.entry(source.to_string()).or_default();
         if bucket.len() >= MAX_ENTRIES_PER_SOURCE && !bucket.contains_key(&key) {
-            // 超上限时淘汰一条旧键（极少触发）
             if let Some(old_k) = bucket.keys().next().cloned() {
                 bucket.remove(&old_k);
             }
         }
         bucket.insert(key, info.clone());
-        bucket.clone()
-    };
+    }
     let source = source.to_string();
     std::thread::spawn(move || {
         let Some(path) = file_for(&source) else {
             return;
         };
         let _guard = WRITE_LOCK.lock();
+        let snapshot = {
+            let map = stores().lock();
+            map.get(&source).cloned().unwrap_or_default()
+        };
+        if snapshot.is_empty() {
+            if path.exists() {
+                let _ = std::fs::remove_file(&path);
+            }
+            return;
+        }
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -112,14 +122,14 @@ pub(crate) fn stats(sources: &[&str]) -> HashMap<String, usize> {
     out
 }
 
-/// 清空指定词典源的本地离线缓存
+/// 清空指定词典源的本地离线缓存（严格按 WRITE_LOCK -> stores() 顺序防止与写线程竞态）
 pub(crate) fn clear(source: &str) -> Result<(), String> {
+    let _guard = WRITE_LOCK.lock();
     {
         let mut map = stores().lock();
         map.insert(source.to_string(), HashMap::new());
     }
     if let Some(path) = file_for(source) {
-        let _guard = WRITE_LOCK.lock();
         if path.exists() {
             std::fs::remove_file(&path).map_err(|e| format!("清理缓存失败: {e}"))?;
         }

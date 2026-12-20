@@ -56,19 +56,23 @@ async fn fetch_prefix(encoded: &str) -> Result<serde_json::Value, String> {
 
 async fn fetch_page_html(encoded: &str) -> Option<String> {
     let url = format!("https://dict.eudic.net/dicts/en/{encoded}");
-    let req = http()
-        .get(&url)
-        .header("user-agent", WEB_UA)
-        .timeout(Duration::from_secs(3))
-        .send();
-    let resp = tokio::time::timeout(Duration::from_secs(3), req)
+    let fut = async move {
+        let resp = http()
+            .get(&url)
+            .header("user-agent", WEB_UA)
+            .timeout(Duration::from_secs(3))
+            .send()
+            .await
+            .ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        resp.text().await.ok()
+    };
+    tokio::time::timeout(Duration::from_secs(3), fut)
         .await
-        .ok()?
-        .ok()?;
-    if !resp.status().is_success() {
-        return None;
-    }
-    resp.text().await.ok()
+        .ok()
+        .flatten()
 }
 
 async fn translate_eudic(text: &str) -> Result<WordInfo, String> {

@@ -427,7 +427,13 @@ export default function Popup() {
               copied={copied === "translation"}
               onCopy={() => doCopy("translation", shotResult.info!.senses.join("\n"))}
             >
-              <SenseList senses={shotResult.info.senses} className={s.shotSenses} />
+              {shotResult.info.html ||
+              (shotResult.info.en_defs?.length ?? 0) > 0 ||
+              (shotResult.info.examples?.length ?? 0) > 0 ? (
+                <DictContent info={shotResult.info} />
+              ) : (
+                <SenseList senses={shotResult.info.senses} className={s.shotSenses} />
+              )}
             </ContentBox>
           )}
         </>

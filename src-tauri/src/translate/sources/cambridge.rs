@@ -24,11 +24,23 @@ impl TranslateSource for CambridgeDict {
 }
 
 fn to_slug(text: &str) -> String {
-    text.trim()
-        .to_lowercase()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join("-")
+    let mut out = String::with_capacity(text.len());
+    let mut prev_dash = true;
+    for ch in text.trim().chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+            prev_dash = false;
+        } else if matches!(ch, ' ' | '\t' | '-' | '\'' | '’') {
+            if !prev_dash {
+                out.push('-');
+                prev_dash = true;
+            }
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    out
 }
 
 async fn translate_cambridge(text: &str) -> Result<WordInfo, String> {
@@ -132,20 +144,151 @@ fn extract_ipa_after(html: &str, region_marker: &str) -> Option<String> {
     (!ipa.is_empty()).then_some(ipa)
 }
 
+fn find_entry_block(html: &str, from: usize) -> Option<usize> {
+    let mut pos = from;
+    while let Some(rel) = html[pos..].find("entry-body__el") {
+        let idx = pos + rel;
+        // 向前看 40 字节内是否处于 class="..." 属性中（兼容 class="pr entry-body__el" 与 class="entry-body__el ..."）
+        let back = idx.saturating_sub(40);
+        let mut start = back;
+        while start < idx && !html.is_char_boundary(start) {
+            start += 1;
+        }
+        if html[start..idx].contains("class=\"") {
+            return Some(idx);
+        }
+        pos = idx + "entry-body__el".len();
+    }
+    None
+}
+
+fn parse_def_blocks(
+    block: &str,
+    pos: &str,
+    senses: &mut Vec<String>,
+    en_defs: &mut Vec<String>,
+    examples: &mut Vec<ExampleItem>,
+    exam_types: &mut Vec<String>,
+) {
+    let mut dcur = 0usize;
+    while let Some(drel) = block[dcur..].find("class=\"def-block ddef_block") {
+        let dstart = dcur + drel;
+        let Some((def_block, next_d)) = extract_element_inner(block, "div", dstart) else {
+            break;
+        };
+        dcur = next_d;
+
+        // CEFR 等级（A1/A2/B1/B2/C1/C2）
+        if let Some(ep) = def_block.find("class=\"epp-xref") {
+            if let Some((lvl, _)) = extract_element_inner(def_block, "span", ep) {
+                let badge = clean_text(lvl);
+                if !badge.is_empty() && !exam_types.contains(&badge) {
+                    exam_types.push(badge);
+                }
+            }
+        }
+
+        // 英文释义
+        let en_def = def_block
+            .find("class=\"def ddef_d")
+            .and_then(|i| extract_element_inner(def_block, "div", i))
+            .map(|(s, _)| clean_text(s))
+            .filter(|s| !s.is_empty());
+
+        // 义项中文对译（排除例句内部的 trans）
+        let def_body_slice = def_block
+            .find("class=\"def-body ddef_b")
+            .map(|i| &def_block[i..])
+            .unwrap_or(def_block);
+        let before_examp = def_body_slice
+            .find("class=\"examp dexamp")
+            .map(|i| &def_body_slice[..i])
+            .unwrap_or(def_body_slice);
+        let zh_trans = before_examp
+            .find("class=\"trans dtrans")
+            .and_then(|i| extract_element_inner(before_examp, "span", i))
+            .map(|(s, _)| clean_text(s))
+            .filter(|s| !s.is_empty());
+
+        if let Some(zh) = zh_trans {
+            let line = if pos.is_empty() {
+                zh
+            } else {
+                format!("{pos} {zh}")
+            };
+            if !senses.contains(&line) && senses.len() < 8 {
+                senses.push(line);
+            }
+        } else if let Some(ref en) = en_def {
+            let line = if pos.is_empty() {
+                en.clone()
+            } else {
+                format!("{pos} {en}")
+            };
+            if !senses.contains(&line) && senses.len() < 8 {
+                senses.push(line);
+            }
+        }
+
+        if let Some(en) = en_def {
+            if en_defs.len() < 3 && !en_defs.contains(&en) {
+                en_defs.push(en);
+            }
+        }
+
+        // 抽取首条双语例句（最多留 3 条，保持弹窗简洁）
+        if examples.len() < 3 {
+            if let Some(ex_pos) = def_body_slice.find("class=\"examp dexamp") {
+                if let Some((ex_html, _)) = extract_element_inner(def_body_slice, "div", ex_pos) {
+                    let eg_en = ex_html
+                        .find("class=\"eg deg")
+                        .and_then(|i| extract_element_inner(ex_html, "span", i))
+                        .map(|(s, _)| clean_text(s))
+                        .unwrap_or_default();
+                    let eg_zh = ex_html
+                        .find("class=\"trans dtrans")
+                        .and_then(|i| extract_element_inner(ex_html, "span", i))
+                        .map(|(s, _)| clean_text(s))
+                        .unwrap_or_default();
+                    if !eg_en.is_empty() {
+                        examples.push(ExampleItem {
+                            en: eg_en,
+                            zh: eg_zh,
+                        });
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// 纯函数解析剑桥英汉双解 HTML（单测直接覆盖）
 pub(crate) fn parse_cambridge_html(query: &str, html: &str) -> Result<WordInfo, String> {
-    // 词头：取首个 <span class="hw dhw">
-    let headword = html
+    let q_trimmed = query.trim();
+    let is_phrase = q_trimmed.contains(' ');
+
+    // 词头：单词取首个 <span class="hw dhw">；多词短语页（如 look forward to）的 hw dhw 往往只是基词 look，保留用户短语更准确
+    let hw_from_html = html
         .find("class=\"hw dhw\"")
         .and_then(|i| extract_element_inner(html, "span", i))
         .map(|(s, _)| clean_text(s))
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| query.trim().to_string());
+        .filter(|s| !s.is_empty());
+    let headword = match hw_from_html {
+        Some(hw) if !is_phrase || hw.contains(' ') => hw,
+        _ => q_trimmed.to_string(),
+    };
 
-    let ukphone = extract_ipa_after(html, "class=\"uk dpron-i");
-    let usphone = extract_ipa_after(html, "class=\"us dpron-i");
+    // 短语页上的音标多为首词（如 look 的 /lʊk/），不误贴给整个短语
+    let (ukphone, usphone) = if is_phrase {
+        (None, None)
+    } else {
+        (
+            extract_ipa_after(html, "class=\"uk dpron-i"),
+            extract_ipa_after(html, "class=\"us dpron-i"),
+        )
+    };
 
-    // 按 entry-body__el 分块，保留各词性对应的释义与例句
+    // 按 entry-body__el 分块（兼容单词 pr entry-body__el 与短语动词 entry-body__el clrd）
     let mut senses: Vec<String> = Vec::new();
     let mut en_defs: Vec<String> = Vec::new();
     let mut examples: Vec<ExampleItem> = Vec::new();
@@ -153,11 +296,8 @@ pub(crate) fn parse_cambridge_html(query: &str, html: &str) -> Result<WordInfo, 
 
     let mut cursor = 0usize;
     let mut blocks_parsed = 0usize;
-    while let Some(rel) = html[cursor..].find("class=\"pr entry-body__el") {
-        let block_start = cursor + rel;
-        let next_block = html[block_start + 20..]
-            .find("class=\"pr entry-body__el")
-            .map(|i| block_start + 20 + i)
+    while let Some(block_start) = find_entry_block(html, cursor) {
+        let next_block = find_entry_block(html, block_start + "entry-body__el".len())
             .unwrap_or(html.len());
         let block = &html[block_start..next_block];
         cursor = next_block;
@@ -165,105 +305,34 @@ pub(crate) fn parse_cambridge_html(query: &str, html: &str) -> Result<WordInfo, 
         let pos = block
             .find("class=\"pos dpos")
             .and_then(|i| extract_element_inner(block, "span", i))
-            .map(|(s, _)| short_pos(&clean_text(s)).to_string())
+            .map(|(s, _)| short_pos(&clean_text(s)))
             .unwrap_or_default();
 
-        // 遍历每个释义块 def-block ddef_block
-        let mut dcur = 0usize;
-        while let Some(drel) = block[dcur..].find("class=\"def-block ddef_block") {
-            let dstart = dcur + drel;
-            let Some((def_block, next_d)) = extract_element_inner(block, "div", dstart) else {
-                break;
-            };
-            dcur = next_d;
-
-            // CEFR 等级（A1/A2/B1/B2/C1/C2）
-            if let Some(ep) = def_block.find("class=\"epp-xref") {
-                if let Some((lvl, _)) = extract_element_inner(def_block, "span", ep) {
-                    let badge = clean_text(lvl);
-                    if !badge.is_empty() && !exam_types.contains(&badge) {
-                        exam_types.push(badge);
-                    }
-                }
-            }
-
-            // 英文释义
-            let en_def = def_block
-                .find("class=\"def ddef_d")
-                .and_then(|i| extract_element_inner(def_block, "div", i))
-                .map(|(s, _)| clean_text(s))
-                .filter(|s| !s.is_empty());
-
-            // 义项中文对译（排除例句内部的 trans）
-            let def_body_slice = def_block
-                .find("class=\"def-body ddef_b")
-                .map(|i| &def_block[i..])
-                .unwrap_or(def_block);
-            let before_examp = def_body_slice
-                .find("class=\"examp dexamp")
-                .map(|i| &def_body_slice[..i])
-                .unwrap_or(def_body_slice);
-            let zh_trans = before_examp
-                .find("class=\"trans dtrans")
-                .and_then(|i| extract_element_inner(before_examp, "span", i))
-                .map(|(s, _)| clean_text(s))
-                .filter(|s| !s.is_empty());
-
-            if let Some(zh) = zh_trans {
-                let line = if pos.is_empty() {
-                    zh
-                } else {
-                    format!("{pos} {zh}")
-                };
-                if !senses.contains(&line) && senses.len() < 8 {
-                    senses.push(line);
-                }
-            } else if let Some(ref en) = en_def {
-                let line = if pos.is_empty() {
-                    en.clone()
-                } else {
-                    format!("{pos} {en}")
-                };
-                if !senses.contains(&line) && senses.len() < 8 {
-                    senses.push(line);
-                }
-            }
-
-            if let Some(en) = en_def {
-                if en_defs.len() < 3 && !en_defs.contains(&en) {
-                    en_defs.push(en);
-                }
-            }
-
-            // 抽取首条双语例句（最多留 3 条，保持弹窗简洁）
-            if examples.len() < 3 {
-                if let Some(ex_pos) = def_body_slice.find("class=\"examp dexamp") {
-                    if let Some((ex_html, _)) = extract_element_inner(def_body_slice, "div", ex_pos) {
-                        let eg_en = ex_html
-                            .find("class=\"eg deg")
-                            .and_then(|i| extract_element_inner(ex_html, "span", i))
-                            .map(|(s, _)| clean_text(s))
-                            .unwrap_or_default();
-                        let eg_zh = ex_html
-                            .find("class=\"trans dtrans")
-                            .and_then(|i| extract_element_inner(ex_html, "span", i))
-                            .map(|(s, _)| clean_text(s))
-                            .unwrap_or_default();
-                        if !eg_en.is_empty() {
-                            examples.push(ExampleItem {
-                                en: eg_en,
-                                zh: eg_zh,
-                            });
-                        }
-                    }
-                }
-            }
-        }
+        parse_def_blocks(
+            block,
+            &pos,
+            &mut senses,
+            &mut en_defs,
+            &mut examples,
+            &mut exam_types,
+        );
 
         blocks_parsed += 1;
         if blocks_parsed >= 3 {
             break;
         }
+    }
+
+    // 兜底：部分习语/短语页不含 entry-body__el，直接扫描 def-block
+    if senses.is_empty() && html.contains("class=\"def-block ddef_block") {
+        parse_def_blocks(
+            html,
+            "",
+            &mut senses,
+            &mut en_defs,
+            &mut examples,
+            &mut exam_types,
+        );
     }
 
     if senses.is_empty() {
@@ -327,6 +396,27 @@ mod tests {
         );
         assert_eq!(info.examples.len(), 1);
         assert_eq!(info.examples[0].zh, "这种橡胶球很有弹性。");
+
+        // 短语动词页：class="entry-body__el clrd"（不带 pr 前缀）与 slug 清洗
+        assert_eq!(to_slug("don't"), "don-t");
+        assert_eq!(to_slug("look forward to"), "look-forward-to");
+        assert_eq!(to_slug("a/b"), "ab");
+        let phrase_html = r#"
+        <div class="entry-body__el clrd js-share-holder">
+          <div class="pv-block">
+            <span class="hw dhw">look forward to</span>
+            <span class="pos dpos">phrasal verb</span>
+            <div class="def-block ddef_block">
+              <div class="def ddef_d">to feel pleased and excited about something</div>
+              <div class="def-body ddef_b">
+                <span class="trans dtrans">期待，盼望</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        "#;
+        let pv = parse_cambridge_html("look forward to", phrase_html).expect("短语动词页应解析成功");
+        assert_eq!(pv.senses, vec!["phr.v. 期待，盼望"]);
     }
 
     // 真网络请求：默认忽略，跑法 cargo test -- --ignored cambridge --nocapture
@@ -336,9 +426,15 @@ mod tests {
         let info = translate_cambridge("resilient")
             .await
             .expect("剑桥在线词典应返回词条");
-        println!("cambridge live: {info:?}");
+        println!("cambridge live (word): {info:?}");
         assert_eq!(info.source, "cambridge");
         assert!(!info.senses.is_empty());
         assert!(!info.en_defs.is_empty());
+
+        let phrase = translate_cambridge("look forward to")
+            .await
+            .expect("剑桥在线词典应返回短语动词词条");
+        println!("cambridge live (phrase): {phrase:?}");
+        assert!(!phrase.senses.is_empty());
     }
 }

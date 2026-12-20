@@ -173,12 +173,18 @@ function NiutransRow({
   const isActive = config.enabled && hasKey;
 
   const handleToggle = (checked: boolean) => {
-    if (checked && !hasKey) {
-      if (!open) onToggleOpen();
-      setTestMsg({ ok: false, text: "请先填写 API Key 后保存启用" });
+    if (checked) {
+      const draftKey = apiKey.trim();
+      if (!draftKey) {
+        if (!open) onToggleOpen();
+        setTestMsg({ ok: false, text: "请先填写 API Key 后保存启用" });
+        return;
+      }
+      void onSave({ api_key: draftKey, enabled: true }, draftKey !== config.api_key ? "小牛翻译配置已保存并启用" : undefined);
+      setTestMsg(null);
       return;
     }
-    void onSave({ ...config, enabled: checked });
+    void onSave({ ...config, enabled: false });
   };
 
   const handleSave = async () => {
@@ -357,12 +363,35 @@ function CustomDeeplRow({
   const isActive = item.enabled && hasEndpoint;
 
   const handleToggle = (checked: boolean) => {
-    if (checked && !hasEndpoint) {
-      if (!open) onToggleOpen();
-      setTestMsg({ ok: false, text: "请先填写接口地址后保存启用" });
+    if (checked) {
+      const ep = endpoint.trim();
+      if (!ep) {
+        if (!open) onToggleOpen();
+        setTestMsg({ ok: false, text: "请先填写接口地址后保存启用" });
+        return;
+      }
+      if (!/^https?:\/\//i.test(ep)) {
+        if (!open) onToggleOpen();
+        setTestMsg({ ok: false, text: "接口地址需以 http:// 或 https:// 开头" });
+        return;
+      }
+      const cleanName = name.trim() || item.name || "自建 DeepL";
+      void onSave(
+        {
+          ...item,
+          name: cleanName,
+          endpoint: ep,
+          token: token.trim(),
+          enabled: true,
+        },
+        ep !== item.endpoint || token.trim() !== item.token || cleanName !== item.name
+          ? `「${cleanName}」已保存并启用`
+          : undefined
+      );
+      setTestMsg(null);
       return;
     }
-    void onSave({ ...item, enabled: checked });
+    void onSave({ ...item, enabled: false });
   };
 
   const handleSave = async () => {
@@ -514,8 +543,7 @@ function CustomDeeplRow({
             </label>
             <div className={s.configHint}>
               兼容 DeepLX（<code>/translate</code>，默认 Bearer）与官方 / 兼容{" "}
-              <code>/v2/translate</code>（默认 DeepL-Auth-Key）；本机 <code>localhost</code>{" "}
-              自动直连不走代理。
+              <code>/v2/translate</code>（默认 DeepL-Auth-Key）；本机与局域网地址自动直连不走代理。
             </div>
             <div className={s.configActions}>
               <button

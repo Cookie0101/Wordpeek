@@ -32,6 +32,13 @@ const DEFAULT_DICT_SOURCES: DictSourceConfig[] = [
 
 const DEFAULT_NIUTRANS: NiutransConfig = { api_key: "", enabled: false };
 
+function makeId(prefix: string): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
+  }
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
 function normalizeSentenceOrder(
   raw: string[] | undefined,
   customs: CustomDeeplConfig[]
@@ -180,9 +187,20 @@ export function useConfigForm() {
       else unlistenDot = fn;
     });
 
+    // 设置窗常驻打开期间在外部划词后，切回设置页自动刷新各词典缓存词条数
+    const onFocus = () => {
+      getDictCacheStats()
+        .then((stats) => {
+          if (!cancelled) setCacheStats(stats);
+        })
+        .catch(() => {});
+    };
+    window.addEventListener("focus", onFocus);
+
     return () => {
       cancelled = true;
       unlistenDot?.();
+      window.removeEventListener("focus", onFocus);
       if (savedTimerRef.current !== undefined) clearTimeout(savedTimerRef.current);
       if (noticeTimerRef.current !== undefined) clearTimeout(noticeTimerRef.current);
     };
@@ -233,7 +251,7 @@ export function useConfigForm() {
       const next: MdxDictConfig[] = [
         ...mdxDicts,
         {
-          id: `mdx-${Date.now()}`,
+          id: makeId("mdx"),
           name: picked.name,
           path: picked.path,
           enabled: true,
@@ -362,7 +380,7 @@ export function useConfigForm() {
 
   const addCustomDeepl = (): string | null => {
     if (loadFailed) return null;
-    const id = `deeplx-${Date.now()}`;
+    const id = makeId("deeplx");
     const idx = customDeepls.length + 1;
     const item: CustomDeeplConfig = {
       id,

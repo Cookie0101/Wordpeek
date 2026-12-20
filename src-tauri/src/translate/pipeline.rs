@@ -132,6 +132,21 @@ pub(crate) fn should_skip_youdao_dict(text: &str) -> bool {
     s.split_whitespace().count() >= 4
 }
 
+/// 是否适合查英文在线词典（有道/剑桥/欧路）：
+/// 必须属于短词/短语、含至少一个 ASCII 英文字母、且不含中日韩文字（避免日文/韩文/纯数字白跑 3 个英文词典请求）
+pub(crate) fn is_english_dict_candidate(text: &str) -> bool {
+    if should_skip_youdao_dict(text) {
+        return false;
+    }
+    let has_latin = text.chars().any(|c| c.is_ascii_alphabetic());
+    let has_cjk_or_kana_or_hangul = text.chars().any(|c| {
+        matches!(
+            c,
+            '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{ac00}'..='\u{d7af}'
+        )
+    });
+    has_latin && !has_cjk_or_kana_or_hangul
+}
 /// 翻译核心：按顺序逐源尝试，首个成功即返回、全失败才报错；to: "zh" | "en"。
 pub(crate) const SOURCE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
@@ -139,7 +154,7 @@ pub async fn translate_text(cfg: &AppConfig, text: &str, to: &str) -> Result<Wor
     let to = if to == "en" { "en" } else { "zh" };
     let mut errors: Vec<String> = Vec::new();
 
-    // 1. 英文单词/短语（英→中）：先查本地离线 MDX，再查配置的在线/离线缓存词典
+    // 1. 短词/短语（译向中文）：先查本地离线 MDX（<1ms，兼容英汉/日汉等自定义词典）
     if to == "zh" && !should_skip_youdao_dict(text) {
         for dict in cfg
             .mdx_dicts
@@ -166,42 +181,45 @@ pub async fn translate_text(cfg: &AppConfig, text: &str, to: &str) -> Result<Wor
             }
         }
 
-        for ds in effective_dict_sources(cfg) {
-            let mode = normalize_dict_mode(&ds.mode);
-            if mode == "off" {
-                continue;
-            }
-            let label = dict_base_label(&ds.id);
-            if mode == "offline_first" || mode == "offline_only" {
-                if let Some(mut cached) = dict_cache::get(&ds.id, text) {
-                    cached.source_label = Some(format!("{label} · 离线缓存"));
-                    return Ok(cached);
-                }
-                if mode == "offline_only" {
-                    errors.push(format!("[{label}] 本地离线缓存未命中"));
+        // 内置英→中词典（有道/剑桥/欧路）仅对英文单词/短语触发，日/韩文与纯数字直接跳过
+        if is_english_dict_candidate(text) {
+            for ds in effective_dict_sources(cfg) {
+                let mode = normalize_dict_mode(&ds.mode);
+                if mode == "off" {
                     continue;
                 }
-            }
-
-            let Some(src_impl) = find_source(&ds.id) else {
-                continue;
-            };
-            if !src_impl.supports("auto", to) {
-                continue;
-            }
-
-            let attempt = tokio::time::timeout(SOURCE_TIMEOUT, try_translate(&ds.id, text, cfg, to));
-            match attempt.await {
-                Ok(Ok(mut result)) => {
-                    if result.source_label.is_none() {
-                        result.source_label = Some(label.into());
+                let label = dict_base_label(&ds.id);
+                if mode == "offline_first" || mode == "offline_only" {
+                    if let Some(mut cached) = dict_cache::get(&ds.id, text) {
+                        cached.source_label = Some(format!("{label} · 离线缓存"));
+                        return Ok(cached);
                     }
-                    dict_cache::put(&ds.id, text, &result);
-                    return Ok(result);
+                    if mode == "offline_only" {
+                        errors.push(format!("[{label}] 本地离线缓存未命中"));
+                        continue;
+                    }
                 }
-                Ok(Err(e)) => errors.push(format!("[{label}] {e}")),
-                Err(_) => {
-                    errors.push(format!("[{label}] 请求超时（{:#?}，已跳过）", SOURCE_TIMEOUT));
+
+                let Some(src_impl) = find_source(&ds.id) else {
+                    continue;
+                };
+                if !src_impl.supports("auto", to) {
+                    continue;
+                }
+
+                let attempt = tokio::time::timeout(SOURCE_TIMEOUT, try_translate(&ds.id, text, cfg, to));
+                match attempt.await {
+                    Ok(Ok(mut result)) => {
+                        if result.source_label.is_none() {
+                            result.source_label = Some(label.into());
+                        }
+                        dict_cache::put(&ds.id, text, &result);
+                        return Ok(result);
+                    }
+                    Ok(Err(e)) => errors.push(format!("[{label}] {e}")),
+                    Err(_) => {
+                        errors.push(format!("[{label}] 请求超时（{:#?}，已跳过）", SOURCE_TIMEOUT));
+                    }
                 }
             }
         }
@@ -367,6 +385,12 @@ mod tests {
         assert!(should_skip_youdao_dict("The rain in Spain falls mainly on the plain"));
         assert!(should_skip_youdao_dict("Hello, world!"));
         assert!(should_skip_youdao_dict("今天天气很好"));
+        // 非英文短词（日文/韩文/数字）不走英文在线词典
+        assert!(is_english_dict_candidate("resilient"));
+        assert!(is_english_dict_candidate("look forward to"));
+        assert!(!is_english_dict_candidate("こんにちは"));
+        assert!(!is_english_dict_candidate("안녕하세요"));
+        assert!(!is_english_dict_candidate("12345"));
     }
 
     #[tokio::test]

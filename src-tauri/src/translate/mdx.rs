@@ -159,10 +159,20 @@ fn query_candidates(q: &str) -> Vec<String> {
         if let Some(stem) = lower.strip_suffix("ed") {
             push(stem.to_string());
             push(format!("{stem}e"));
+            // 双写辅音还原（stopped -> stop, planned -> plan）
+            let bytes = stem.as_bytes();
+            if bytes.len() >= 3 && bytes[bytes.len() - 1] == bytes[bytes.len() - 2] {
+                push(stem[..stem.len() - 1].to_string());
+            }
         }
         if let Some(stem) = lower.strip_suffix("ing") {
             push(stem.to_string());
             push(format!("{stem}e"));
+            // 双写辅音还原（running -> run, planning -> plan）
+            let bytes = stem.as_bytes();
+            if bytes.len() >= 3 && bytes[bytes.len() - 1] == bytes[bytes.len() - 2] {
+                push(stem[..stem.len() - 1].to_string());
+            }
         }
     }
     out
@@ -174,8 +184,10 @@ fn query_candidates(q: &str) -> Vec<String> {
 /// 3. 保留 `entry://word` 词条内链（标记为 `data-mdx-entry="word"`，前端点击可就地跳转查词）
 pub(crate) fn sanitize_mdx_html(raw: &str) -> String {
     let mut s = raw.to_string();
-    // 1. 剥离危险/样式标签整块（大小写无关）
-    for tag in ["script", "style", "iframe", "object", "embed", "noscript", "head"] {
+    // 1. 剥离危险/样式/媒体标签整块（大小写无关）
+    for tag in [
+        "script", "style", "iframe", "object", "embed", "noscript", "head", "svg", "audio", "video",
+    ] {
         s = strip_tag_block(&s, tag);
     }
     // 2. 逐个扫描剩余标签，剥离 link/meta/img/input 及 on* / style / javascript: 属性
@@ -259,7 +271,7 @@ pub(crate) fn sanitize_mdx_html(raw: &str) -> String {
 fn strip_tag_block(input: &str, tag: &str) -> String {
     let lower = input.to_ascii_lowercase();
     let open_pat = format!("<{tag}");
-    let close_pat = format!("</{tag}>");
+    let close_pat = format!("</{tag}");
     let mut out = String::with_capacity(input.len());
     let mut idx = 0;
     while idx < input.len() {
@@ -277,7 +289,12 @@ fn strip_tag_block(input: &str, tag: &str) -> String {
         }
         out.push_str(&input[idx..start]);
         if let Some(rel_end) = lower[start..].find(&close_pat) {
-            idx = start + rel_end + close_pat.len();
+            let close_start = start + rel_end + close_pat.len();
+            if let Some(gt) = lower[close_start..].find('>') {
+                idx = close_start + gt + 1;
+            } else {
+                break;
+            }
         } else if let Some(gt) = lower[start..].find('>') {
             idx = start + gt + 1;
         } else {
@@ -290,28 +307,69 @@ fn strip_tag_block(input: &str, tag: &str) -> String {
 fn extract_attr_value(tag_body: &str, attr: &str) -> Option<String> {
     let lower = tag_body.to_ascii_lowercase();
     let pat = format!("{attr}=");
-    let pos = lower.find(&pat)?;
-    let after = tag_body[pos + pat.len()..].trim_start();
-    if let Some(rest) = after.strip_prefix('"') {
-        let end = rest.find('"')?;
-        Some(rest[..end].to_string())
-    } else if let Some(rest) = after.strip_prefix('\'') {
-        let end = rest.find('\'')?;
-        Some(rest[..end].to_string())
-    } else {
-        let end = after.find(char::is_whitespace).unwrap_or(after.len());
-        Some(after[..end].to_string())
+    let mut search_from = 0usize;
+    while let Some(rel) = lower[search_from..].find(&pat) {
+        let pos = search_from + rel;
+        // 必须由空白分隔（避免把 data-class= / data-href= 误当成 class= / href=）
+        let prev_ok = pos > 0
+            && tag_body[..pos]
+                .chars()
+                .next_back()
+                .is_some_and(char::is_whitespace);
+        if !prev_ok {
+            search_from = pos + pat.len();
+            continue;
+        }
+        let after = tag_body[pos + pat.len()..].trim_start();
+        return if let Some(rest) = after.strip_prefix('"') {
+            let end = rest.find('"')?;
+            Some(rest[..end].to_string())
+        } else if let Some(rest) = after.strip_prefix('\'') {
+            let end = rest.find('\'')?;
+            Some(rest[..end].to_string())
+        } else {
+            let end = after.find(char::is_whitespace).unwrap_or(after.len());
+            Some(after[..end].to_string())
+        };
+    }
+    None
+}
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+                out.push((hi << 4) | lo);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| s.to_string())
+}
+
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
     }
 }
 
 fn extract_entry_link(tag_body: &str) -> Option<String> {
     let href = extract_attr_value(tag_body, "href")?;
-    let trimmed = href.trim();
-    let target = trimmed
+    let decoded_href = decode_basic_entities(href.trim());
+    let target = decoded_href
         .strip_prefix("entry://")
-        .or_else(|| trimmed.strip_prefix("ENTRY://"))?;
-    let clean = target.split('#').next()?.trim();
-    (!clean.is_empty()).then(|| clean.to_string())
+        .or_else(|| decoded_href.strip_prefix("ENTRY://"))?;
+    let clean = percent_decode(target.split('#').next()?).trim().to_string();
+    (!clean.is_empty()).then_some(clean)
 }
 
 fn escape_attr(s: &str) -> String {
@@ -372,13 +430,20 @@ mod tests {
         assert_eq!(parse_mdx_link("@@@LINK=good\r\n"), Some("good"));
         assert_eq!(parse_mdx_link("normal html"), None);
 
-        let dirty = r#"<script>alert(1)</script><style>body{color:red}</style><div class="def" onclick="evil()">hello <a href="entry://world">world</a></div>"#;
+        let dirty = r#"<script>alert(1)</script ><svg>icon</svg><style>body{color:red}</style><div data-class="bad" class="def" onclick="evil()">hello <a data-href="entry://wrong" href="entry://look%20forward%20to#top">phrase</a></div>"#;
         let clean = sanitize_mdx_html(dirty);
         assert!(!clean.contains("script"));
+        assert!(!clean.contains("icon"));
         assert!(!clean.contains("onclick"));
         assert!(!clean.contains("color:red"));
-        assert!(clean.contains(r#"data-mdx-entry="world""#));
-        assert!(html_to_plain_text(&clean).contains("hello world"));
+        assert!(!clean.contains("bad"));
+        assert!(clean.contains(r#"class="def""#));
+        assert!(clean.contains(r#"data-mdx-entry="look forward to""#));
+        assert!(html_to_plain_text(&clean).contains("hello phrase"));
+
+        // 双写辅音词形还原
+        assert!(query_candidates("running").contains(&"run".to_string()));
+        assert!(query_candidates("stopped").contains(&"stop".to_string()));
     }
 
     #[test]

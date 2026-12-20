@@ -3,10 +3,23 @@
 //! - 兼容官方 DeepL API 及 DeepLX v2 路由（路径以 `/v2/translate` 结尾）：JSON `{"text":["..."],"target_lang":"ZH"|"EN-US"}`，可选 `Authorization: DeepL-Auth-Key <token>`；
 //! - 指向 `localhost / 127.0.0.1 / [::1]` 的本地服务自动绕过系统代理，避免开着 Clash/VPN 时本地 DeepLX 连不上。
 
+use std::net::IpAddr;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use super::http;
 use crate::translate::WordInfo;
+
+fn direct_http() -> &'static reqwest::Client {
+    static DIRECT: OnceLock<reqwest::Client> = OnceLock::new();
+    DIRECT.get_or_init(|| {
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs(15))
+            .no_proxy()
+            .build()
+            .unwrap_or_else(|_| http())
+    })
+}
 
 fn is_v2_endpoint(endpoint: &str) -> bool {
     let without_query = endpoint.split('?').next().unwrap_or(endpoint);
@@ -14,7 +27,8 @@ fn is_v2_endpoint(endpoint: &str) -> bool {
     trimmed.ends_with("/v2/translate")
 }
 
-fn is_loopback_endpoint(endpoint: &str) -> bool {
+/// 本机环回与常见局域网自建（NAS / Docker / `.local`）自动绕过系统代理直连
+fn is_local_or_lan_endpoint(endpoint: &str) -> bool {
     let lower = endpoint.trim().to_ascii_lowercase();
     let rest = lower
         .strip_prefix("http://")
@@ -26,7 +40,14 @@ fn is_loopback_endpoint(endpoint: &str) -> bool {
     } else {
         host_port.split(':').next().unwrap_or("")
     };
-    matches!(host, "localhost" | "127.0.0.1" | "::1")
+    if host == "localhost" || host.ends_with(".local") {
+        return true;
+    }
+    match host.parse::<IpAddr>() {
+        Ok(IpAddr::V4(ip)) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
+        Ok(IpAddr::V6(ip)) => ip.is_loopback(),
+        Err(_) => false,
+    }
 }
 
 fn build_auth_header(token: &str, v2: bool) -> Option<String> {
@@ -157,12 +178,8 @@ pub(crate) async fn translate_with_endpoint(
         })
     };
 
-    let client = if is_loopback_endpoint(&url) {
-        reqwest::Client::builder()
-            .timeout(Duration::from_secs(15))
-            .no_proxy()
-            .build()
-            .unwrap_or_else(|_| http())
+    let client = if is_local_or_lan_endpoint(&url) {
+        direct_http().clone()
     } else {
         http()
     };
@@ -206,10 +223,13 @@ mod tests {
         assert!(is_v2_endpoint("http://127.0.0.1:1188/v2/translate?foo=1"));
         assert!(!is_v2_endpoint("http://127.0.0.1:1188/translate"));
 
-        assert!(is_loopback_endpoint("http://127.0.0.1:1188/translate"));
-        assert!(is_loopback_endpoint("http://localhost:1188/translate"));
-        assert!(is_loopback_endpoint("http://[::1]:1188/translate"));
-        assert!(!is_loopback_endpoint("https://deeplx.example.com/translate"));
+        assert!(is_local_or_lan_endpoint("http://127.0.0.1:1188/translate"));
+        assert!(is_local_or_lan_endpoint("http://localhost:1188/translate"));
+        assert!(is_local_or_lan_endpoint("http://[::1]:1188/translate"));
+        assert!(is_local_or_lan_endpoint("http://192.168.1.50:1188/translate"));
+        assert!(is_local_or_lan_endpoint("http://10.0.0.8:1188/translate"));
+        assert!(is_local_or_lan_endpoint("http://nas.local:1188/translate"));
+        assert!(!is_local_or_lan_endpoint("https://deeplx.example.com/translate"));
 
         assert_eq!(
             build_auth_header("secret", false).as_deref(),
