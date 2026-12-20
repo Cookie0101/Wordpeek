@@ -25,13 +25,19 @@
   letter-spacing: 0.04em;
   color: var(--ink-3);
 }
-/* 复制按钮：hover 行时才浮现 */
+.actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+/* 复制/收藏按钮：hover 行时浮现，已复制/已收藏态恒显 */
 .row :global(.icon-btn) {
   opacity: 0;
   transition: opacity var(--dur) var(--ease);
 }
 .row:hover :global(.icon-btn),
-.row :global(.icon-btn.ok) {
+.row :global(.icon-btn.ok),
+.row :global(.icon-btn[aria-pressed="true"]) {
   opacity: 1;
 }
 

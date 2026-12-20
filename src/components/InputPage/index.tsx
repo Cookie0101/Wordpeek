@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { WordInfo } from "../../types";
 import { useAutoFitWindow } from "../../hooks/useAutoFitWindow";
@@ -21,6 +22,13 @@ import {
   toggleCleanupPreview,
   type PdfCleanupState,
 } from "../../lib/pdfText";
+import { StarIcon } from "../icons";
+import {
+  buildStudyPayloadFromWordInfo,
+  isVocabSaved,
+  recordHistory,
+  toggleVocab,
+} from "../../lib/vocab";
 import s from "./index.module.css";
 
 /** 输入翻译窗口（?page=input）：打字/粘贴 → 默认翻译；切换目标语言即时重译，Esc 快速关闭 */
@@ -29,6 +37,9 @@ export default function InputPage() {
   const [mode, setMode] = useState<"auto" | "en" | "zh">("auto");
   // 默认源（有道/必应）的结果，单独一行排在最前
   const [defaultInfo, setDefaultInfo] = useState<WordInfo | null>(null);
+  const [lookedText, setLookedText] = useState("");
+  const [savedVocab, setSavedVocab] = useState(false);
+  const vocabBusyRef = useRef(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [pdfCleanup, setPdfCleanup] = useState<PdfCleanupState>(createIdleCleanupState);
@@ -87,6 +98,9 @@ export default function InputPage() {
       const info = await invoke<WordInfo>("translate", { text: q, to: targetTo });
       if (seqRef.current !== seq) return;
       setDefaultInfo(info);
+      setLookedText(q);
+      const payload = buildStudyPayloadFromWordInfo(info, "input", q);
+      if (payload) recordHistory(payload).catch(() => {});
     } catch (err) {
       if (seqRef.current !== seq) return;
       // 失败清掉旧内容，别让上一段文本的译文配着报错一起显示
@@ -107,6 +121,8 @@ export default function InputPage() {
       seqRef.current++;
       setLoading(false);
       setDefaultInfo(null);
+      setLookedText("");
+      setSavedVocab(false);
       setError("");
     }
   };
@@ -157,6 +173,62 @@ export default function InputPage() {
       .catch((e) => setError(String(e)));
   };
 
+  const studyPayload = defaultInfo
+    ? buildStudyPayloadFromWordInfo(defaultInfo, "input", lookedText || defaultInfo.word)
+    : null;
+  const studyWord = studyPayload?.word ?? "";
+
+  useEffect(() => {
+    if (!studyWord) {
+      setSavedVocab(false);
+      return;
+    }
+    let cancelled = false;
+    const syncSaved = () => {
+      isVocabSaved(studyWord)
+        .then((saved) => {
+          if (!cancelled) setSavedVocab(saved);
+        })
+        .catch(() => {});
+    };
+    syncSaved();
+    let unlisten: (() => void) | undefined;
+    listen("study-store-changed", () => {
+      if (!cancelled) syncSaved();
+    }).then((fn) => {
+      if (cancelled) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [studyWord]);
+
+  const handleToggleVocab = () => {
+    if (!studyPayload || vocabBusyRef.current) return;
+    vocabBusyRef.current = true;
+    toggleVocab(studyPayload)
+      .then((res) => setSavedVocab(res.saved))
+      .catch(() => {})
+      .finally(() => {
+        vocabBusyRef.current = false;
+      });
+  };
+
+  const starButton = studyPayload ? (
+    <button
+      type="button"
+      className={"icon-btn" + (savedVocab ? " ok starred" : "")}
+      title={savedVocab ? "取消收藏生词" : "收藏到生词本"}
+      aria-label={savedVocab ? "取消收藏生词" : "收藏到生词本"}
+      aria-pressed={savedVocab}
+      onClick={handleToggleVocab}
+    >
+      <StarIcon filled={savedVocab} />
+    </button>
+  ) : null;
+
   return (
     <div className={s.layout} ref={layoutRef}>
       {/* macOS 把页面画到标题栏下面了，这条是自绘的头部（拖拽 + 底色），Windows 下隐藏 */}
@@ -201,6 +273,7 @@ export default function InputPage() {
                   ok: true,
                   senses: defaultInfo.senses,
                   error: null,
+                  extraActions: starButton,
                   // 查到音标＝单词条目：在默认翻译行内补上与划词同款的「单词 + 音标」行，句子无音标不显示
                   wordLine:
                     defaultInfo.usphone || defaultInfo.ukphone ? (

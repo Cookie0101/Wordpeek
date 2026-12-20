@@ -1,0 +1,441 @@
+/* 「历史与生词」面板专属样式：严格沿用全局设计 token，适配设置卡 440px 栏宽 */
+
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.searchWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.searchIcon {
+  position: absolute;
+  left: 9px;
+  color: var(--ink-3);
+  display: inline-flex;
+  pointer-events: none;
+}
+
+.searchInput {
+  width: 100%;
+  box-sizing: border-box;
+  height: 30px;
+  padding: 0 28px 0 29px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-small);
+  outline: none;
+  transition:
+    border-color var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease);
+}
+
+.searchInput:hover:not(:focus) {
+  border-color: var(--line-strong);
+}
+
+.searchInput:focus {
+  border-color: var(--accent);
+  background: var(--paper-raised);
+  box-shadow: 0 0 0 3px var(--accent-wash);
+}
+
+.searchClear {
+  position: absolute;
+  right: 6px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--ink-3);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.searchClear:hover {
+  color: var(--ink);
+  background: var(--wash-hover);
+}
+
+.barRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 子切换分段控件：查词历史 / 生词本 (N) */
+.segment {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--r-sm);
+  background: var(--wash);
+  border: 1px solid var(--hairline);
+  gap: 2px;
+}
+
+.segBtn {
+  border: none;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--t-small);
+  padding: 3px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.segBtn:hover {
+  color: var(--ink);
+}
+
+.segBtnActive {
+  background: var(--paper-raised);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: var(--shadow-btn);
+}
+
+.actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.actionBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--paper-raised);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--t-small);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.actionBtn:hover:not(:disabled) {
+  border-color: var(--accent-line);
+  background: var(--accent-wash);
+  color: var(--accent);
+}
+
+.actionBtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.actionBtnPrimary {
+  border-color: var(--accent-line);
+  background: var(--accent-wash);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.actionBtnPrimary:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-line);
+}
+
+.actionBtnDanger:hover:not(:disabled) {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, var(--paper));
+  color: var(--danger);
+}
+
+/* 清空历史二次确认条：明确告知绝不影响生词本 */
+.confirmBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--danger);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--danger) 7%, var(--paper));
+  font-size: var(--t-small);
+  color: var(--ink);
+}
+
+.confirmText {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.45;
+}
+
+.confirmText strong {
+  color: var(--danger);
+}
+
+.confirmBtns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.dangerSolidBtn {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--danger);
+  border-radius: var(--r-xs);
+  background: var(--danger);
+  color: #ffffff;
+  font: inherit;
+  font-size: var(--t-small);
+  cursor: pointer;
+}
+
+.dangerSolidBtn:hover {
+  opacity: 0.9;
+}
+
+/* 列表卡片 */
+.list {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+
+.item {
+  padding: 10px 12px;
+  transition: background-color var(--dur) var(--ease);
+}
+
+.item + .item {
+  border-top: 1px solid var(--line);
+}
+
+.item:hover {
+  background: var(--wash);
+}
+
+.itemHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wordBlock {
+  flex: 1;
+  min-width: 0;
+}
+
+.wordRow {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.word {
+  font-size: var(--t-body);
+  font-weight: 600;
+  color: var(--ink);
+  word-break: break-word;
+  user-select: text;
+}
+
+.phone {
+  font-size: var(--t-micro);
+  color: var(--ink-3);
+  font-style: italic;
+}
+
+.rowActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.translation {
+  margin-top: 3px;
+  font-size: var(--t-small);
+  color: var(--ink-2);
+  line-height: 1.5;
+  word-break: break-word;
+  user-select: text;
+}
+
+.metaRow {
+  margin-top: 5px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: var(--t-micro);
+  color: var(--ink-3);
+}
+
+.pill {
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  background: var(--wash);
+  border: 1px solid var(--hairline);
+  color: var(--ink-3);
+  line-height: 16px;
+}
+
+.countPill {
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  background: var(--accent-wash);
+  color: var(--accent);
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.time {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 生词备注与标签展示区 */
+.noteBox {
+  margin-top: 6px;
+  padding: 5px 8px;
+  border-radius: var(--r-xs);
+  background: var(--wash);
+  border-left: 2px solid var(--accent-line);
+  font-size: var(--t-small);
+  color: var(--ink-2);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
+.tagsRow {
+  margin-top: 5px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tagPill {
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--accent-line);
+  background: var(--accent-wash);
+  color: var(--accent);
+  font-size: var(--t-micro);
+  line-height: 17px;
+}
+
+/* 行内编辑表单 */
+.editor {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.editorLabel {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: var(--t-micro);
+  color: var(--ink-2);
+}
+
+.editorTextarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 54px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-small);
+  line-height: 1.5;
+  resize: vertical;
+  outline: none;
+}
+
+.editorTextarea:focus,
+.editorInput:focus {
+  border-color: var(--accent);
+  background: var(--paper-raised);
+}
+
+.editorInput {
+  width: 100%;
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-small);
+  outline: none;
+}
+
+.editorActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.empty {
+  padding: 20px 14px;
+  text-align: center;
+  font-size: var(--t-small);
+  color: var(--ink-3);
+  line-height: 1.6;
+}
+
+.noticeBar {
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--accent-line);
+  background: var(--accent-wash);
+  color: var(--accent);
+  font-size: var(--t-small);
+  line-height: 1.45;
+  word-break: break-all;
+}
+
+.errorBar {
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, var(--paper));
+  color: var(--danger);
+  font-size: var(--t-small);
+  line-height: 1.45;
+}

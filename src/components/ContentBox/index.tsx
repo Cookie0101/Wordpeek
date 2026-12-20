@@ -10,6 +10,7 @@ export default function ContentBox({
   label,
   copied = false,
   onCopy,
+  extraActions,
   className = "",
   children,
 }: {
@@ -17,17 +18,21 @@ export default function ContentBox({
   label?: string;
   copied?: boolean;
   onCopy?: () => void;
+  /** 框头右侧额外操作按钮（如生词本星标收藏） */
+  extraActions?: ReactNode;
   className?: string;
   children: ReactNode;
 }) {
   return (
     <div className={s.box + " " + className}>
-      {(label || onCopy) && (
+      {(label || onCopy || extraActions) && (
         <div className={s.head}>
           {label && <span className={s.label}>{label}</span>}
           <span className={s.actions}>
+            {extraActions}
             {onCopy && (
               <button
+                type="button"
                 className={s.copy + " icon-btn" + (copied ? " ok" : "")}
                 title="复制"
                 onClick={onCopy}

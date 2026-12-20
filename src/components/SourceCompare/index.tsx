@@ -4,8 +4,12 @@ import type { SourceResult } from "../../types";
 import SenseList from "../SenseList";
 import { CheckIcon, CopyIcon } from "../icons";
 
-/** 对比行：额外源就是纯 SourceResult；默认翻译行可附单词音标行及词典富文本体（仅 InputPage 用） */
-export type CompareRow = SourceResult & { wordLine?: ReactNode; customBody?: ReactNode };
+/** 对比行：额外源就是纯 SourceResult；默认翻译行可附单词音标行、富文本体及额外操作（如星标收藏） */
+export type CompareRow = SourceResult & {
+  wordLine?: ReactNode;
+  customBody?: ReactNode;
+  extraActions?: ReactNode;
+};
 
 interface SourceCompareProps {
   rows: CompareRow[];
@@ -22,14 +26,18 @@ export default function SourceCompare({ rows, copied, onCopy }: SourceComparePro
         <div className={s.row} key={r.source}>
           <div className={s.head}>
             <span className={s.label}>{r.label}</span>
-            <button
-              className={"icon-btn" + (copied === r.source ? " ok" : "")}
-              title="复制该源译文"
-              disabled={!r.ok}
-              onClick={() => onCopy(r.source, r.senses.join("\n"))}
-            >
-              {copied === r.source ? <CheckIcon /> : <CopyIcon />}
-            </button>
+            <span className={s.actions}>
+              {r.extraActions}
+              <button
+                type="button"
+                className={"icon-btn" + (copied === r.source ? " ok" : "")}
+                title="复制该源译文"
+                disabled={!r.ok}
+                onClick={() => onCopy(r.source, r.senses.join("\n"))}
+              >
+                {copied === r.source ? <CheckIcon /> : <CopyIcon />}
+              </button>
+            </span>
           </div>
           {r.wordLine}
           {r.ok ? (

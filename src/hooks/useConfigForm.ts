@@ -10,6 +10,7 @@ import type {
   NiutransConfig,
 } from "../types";
 import {
+  saveHistoryEnabled,
   saveSentenceConfig,
   saveSettings,
   setSelectionDot as saveSelectionDot,
@@ -62,7 +63,7 @@ function normalizeSentenceOrder(
   return out;
 }
 
-export type SettingsSection = "translate" | "hotkey" | "perm" | "about";
+export type SettingsSection = "translate" | "hotkey" | "vocab" | "perm" | "about";
 export type HotkeyField = "hotkey" | "iconHotkey" | "inputHotkey" | "screenshotHotkey";
 
 export const DEFAULT_HOTKEYS: Record<HotkeyField, string> = {
@@ -106,6 +107,7 @@ export function useConfigForm() {
   // 切换划词图标的快捷键（默认 Alt+W）
   const [iconHotkey, setIconHotkey] = useState(DEFAULT_HOTKEYS.iconHotkey);
   const [selectionDot, setSelectionDotState] = useState(true);
+  const [historyEnabled, setHistoryEnabledState] = useState(true);
   const [autostart, setAutostartState] = useState(false);
   const [theme, setTheme] = useState<Theme>("system");
   // 一级菜单：上次停留的页面（老配置里可能存着已删掉的 shot/appearance/other，按白名单回落）
@@ -150,9 +152,16 @@ export function useConfigForm() {
           setInputHotkey(cfg.input_hotkey || DEFAULT_HOTKEYS.inputHotkey);
           setIconHotkey(cfg.icon_hotkey || DEFAULT_HOTKEYS.iconHotkey);
           setSelectionDotState(cfg.selection_dot ?? true);
+          setHistoryEnabledState(cfg.history_enabled ?? true);
           setTheme(cfg.theme ?? "system");
           const sec = cfg.settings_section;
-          if (sec === "translate" || sec === "hotkey" || sec === "about" || (sec === "perm" && IS_MAC)) {
+          if (
+            sec === "translate" ||
+            sec === "hotkey" ||
+            sec === "vocab" ||
+            sec === "about" ||
+            (sec === "perm" && IS_MAC)
+          ) {
             setSection(sec);
           }
           getFailedHotkeys()
@@ -428,6 +437,20 @@ export function useConfigForm() {
     saveSelectionDot(on).catch((e) => setSaveError(String(e)));
   };
 
+  // 本地查词历史记录开关：即时落盘，关闭后不影响生词本增删查改
+  const toggleHistoryEnabled = (on: boolean) => {
+    if (loadFailed) return;
+    const prev = historyEnabled;
+    setHistoryEnabledState(on);
+    setSaveError("");
+    saveHistoryEnabled(on)
+      .then(() => flashSaved())
+      .catch((e) => {
+        setHistoryEnabledState(prev);
+        setSaveError(String(e));
+      });
+  };
+
   // 开机自启开关：直接写系统启动项，失败时回滚并提示
   const toggleAutostart = (on: boolean) => {
     const prev = autostart;
@@ -532,6 +555,7 @@ export function useConfigForm() {
     hotkey, setHotkey, screenshotHotkey, setScreenshotHotkey,
     inputHotkey, setInputHotkey, iconHotkey, setIconHotkey,
     selectionDot, toggleSelectionDot,
+    historyEnabled, toggleHistoryEnabled,
     autostart, toggleAutostart,
     theme, setTheme, section, setSection,
     saveError, setSaveError, failedHotkeys, loadFailed, saved,

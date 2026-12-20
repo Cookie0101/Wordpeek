@@ -16,6 +16,7 @@ mod platform;
 mod translate;
 mod tray;
 mod selection;
+mod vocab;
 
 // 平台相关实现（光标/工作区/复制注入/抓屏/权限）在 platform/windows.rs 与 platform/macos.rs
 
@@ -123,6 +124,7 @@ fn main() {
                 .app_config_dir()
                 .unwrap_or_else(|_| std::env::temp_dir());
             translate::dict_cache::init_cache_dir(config_dir.clone());
+            vocab::init_store_dir(config_dir.clone());
             app.manage(parking_lot::Mutex::new(translate::load_config(&handle)));
 
             // 恢复用户拖过的弹窗宽度（高度由前端自适应，不持久化）
@@ -266,7 +268,19 @@ fn main() {
             translate::save_popup_width,
             translate::save_settings_section,
             translate::save_theme,
+            translate::save_history_enabled,
             translate::set_selection_dot,
+            vocab::record_history,
+            vocab::list_history,
+            vocab::delete_history_item,
+            vocab::clear_history,
+            vocab::list_vocab,
+            vocab::is_vocab_saved,
+            vocab::toggle_vocab,
+            vocab::update_vocab_note,
+            vocab::remove_vocab_item,
+            vocab::build_vocab_tsv,
+            vocab::export_vocab_tsv_file,
             hotkeys::get_failed_hotkeys,
             hotkeys::pause_hotkeys,
             hotkeys::resume_hotkeys,

@@ -67,6 +67,9 @@ pub struct AppConfig {
     /// 用户添加的自建 DeepL / DeepLX 端点列表
     #[serde(default)]
     pub custom_deepls: Vec<CustomDeeplConfig>,
+    /// 是否自动记录本地查词历史（关闭时跳过历史写入，不影响生词本增删查改）
+    #[serde(default = "default_true")]
+    pub history_enabled: bool,
 }
 
 /// 小牛翻译配置项
@@ -296,6 +299,7 @@ impl Default for AppConfig {
             sentence_order: vec!["niutrans".into(), "deepl".into()],
             niutrans: NiutransConfig::default(),
             custom_deepls: Vec::new(),
+            history_enabled: default_true(),
         }
     }
 }
@@ -742,6 +746,28 @@ pub fn save_theme(app: AppHandle, state: State<SharedConfig>, theme: String) -> 
     write_config(&path, &snapshot)
 }
 
+/// 开关本地查词历史记录：不重注册快捷键，落盘后广播 config-changed
+#[tauri::command]
+pub fn save_history_enabled(
+    app: AppHandle,
+    state: State<SharedConfig>,
+    enabled: bool,
+) -> Result<(), String> {
+    let path = config_path(&app).ok_or("无法定位配置目录")?;
+    let _write = CONFIG_WRITE.lock();
+    let snapshot = {
+        let mut guard = state.lock();
+        if guard.history_enabled == enabled {
+            return Ok(());
+        }
+        guard.history_enabled = enabled;
+        guard.clone()
+    };
+    write_config(&path, &snapshot)?;
+    let _ = app.emit("config-changed", ());
+    Ok(())
+}
+
 /// 内部小改动落盘（如 dot_guide_shown 置位）：锁内改字段取快照，锁外写盘。
 /// 与 persist 的区别：不重注册快捷键、不发 config-changed（单布尔无需广播）
 pub(crate) fn with_config_write(app: &AppHandle, mutate: impl FnOnce(&mut AppConfig)) {
@@ -1036,5 +1062,13 @@ mod tests {
         assert_eq!(cfg.custom_deepls[0].endpoint, "http://127.0.0.1:1188/translate");
         assert_eq!(cfg.custom_deepls[0].token, "tok");
         assert_eq!(cfg.sentence_order, vec!["deepl", "niutrans", "custom:d1"]);
+    }
+
+    #[test]
+    fn config_defaults_enable_history_and_respect_false() {
+        let cfg: AppConfig = serde_json::from_str("{}").unwrap();
+        assert!(cfg.history_enabled);
+        let cfg_off: AppConfig = serde_json::from_str(r#"{"history_enabled":false}"#).unwrap();
+        assert!(!cfg_off.history_enabled);
     }
 }

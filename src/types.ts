@@ -91,6 +91,8 @@ export interface AppConfig {
   theme?: "system" | "light" | "dark";
   selection_dot?: boolean;
   popup_width?: number;
+  /** 是否自动记录本地查词历史（默认开启，关闭不影响生词本） */
+  history_enabled?: boolean;
 }
 
 export interface UpdateStatus {
@@ -173,4 +175,60 @@ export interface SourceResult {
   ok: boolean;
   senses: string[];
   error: string | null;
+}
+
+/** 查词与收藏来源类型 */
+export type StudyOrigin = "selection" | "screenshot" | "input" | "manual";
+
+/** 单条查词历史记录（与后端 HistoryEntry 对应） */
+export interface HistoryEntry {
+  id: string;
+  word: string;
+  translation: string;
+  senses: string[];
+  usphone: string | null;
+  ukphone: string | null;
+  source: string;
+  source_label: string | null;
+  origin: StudyOrigin | string;
+  created_at: number;
+  updated_at: number;
+  lookup_count: number;
+}
+
+/** 单条生词本记录（与后端 VocabEntry 对应） */
+export interface VocabEntry {
+  id: string;
+  word: string;
+  translation: string;
+  senses: string[];
+  usphone: string | null;
+  ukphone: string | null;
+  source: string;
+  source_label: string | null;
+  origin: StudyOrigin | string;
+  created_at: number;
+  updated_at: number;
+  note: string;
+  tags: string[];
+}
+
+/** 写入历史或切换生词收藏时的统一入参（严禁携带截图原图或 Base64 图像） */
+export interface StudyEntryInput {
+  word: string;
+  translation: string;
+  senses: string[];
+  usphone: string | null;
+  ukphone: string | null;
+  source: string;
+  source_label: string | null;
+  origin: StudyOrigin;
+  note?: string;
+  tags?: string[];
+}
+
+/** 切换生词本收藏态的返回值 */
+export interface ToggleVocabResult {
+  saved: boolean;
+  entry: VocabEntry | null;
 }

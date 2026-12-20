@@ -15,7 +15,13 @@ import SourceBox from "../SourceBox";
 import TranslateBar from "../TranslateBar";
 import PdfCleanupBar from "../PdfCleanupBar";
 import Phonetic from "../Phonetic";
-import { CheckIcon, CopyIcon } from "../icons";
+import { CheckIcon, CopyIcon, StarIcon } from "../icons";
+import {
+  buildStudyPayloadFromWordInfo,
+  isVocabSaved,
+  recordHistory,
+  toggleVocab,
+} from "../../lib/vocab";
 import logo from "../../assets/logo.png";
 import { useAutoFitWindow } from "../../hooks/useAutoFitWindow";
 import { focusCard, useCardDismiss } from "../../hooks/useCardDismiss";
@@ -88,6 +94,9 @@ export default function Popup() {
   // 复制反馈 key：可能是 "text"/"translation" 或某个翻译源名，1.5s 后自动复位
   const [copied, setCopied] = useState("");
   const copiedTimerRef = useRef<number | undefined>(undefined);
+  // 当前展示词条是否已收藏到生词本
+  const [savedVocab, setSavedVocab] = useState(false);
+  const vocabBusyRef = useRef(false);
   const doCopy = (key: string, text: string) => {
     invoke("copy_text", { text })
       .then(() => {
@@ -112,7 +121,10 @@ export default function Popup() {
     invoke<WordInfo>("translate", { text, to })
       .then((info) => {
         if (!isRequestCurrent(guardRef.current, req)) return;
-        setShotResult((r) => (r ? { ...r, info, error: null } : r));
+        setShotResult((r) => (r ? { ...r, text, info, error: null } : r));
+        // 截图重译仅落盘纯文本与译文，绝不携带截图原图
+        const payload = buildStudyPayloadFromWordInfo(info, "screenshot", text);
+        if (payload) recordHistory(payload).catch(() => {});
       })
       .catch((e) => {
         if (!isRequestCurrent(guardRef.current, req)) return;
@@ -247,6 +259,15 @@ export default function Popup() {
               ? syncCleanupStateForInput(createIdleCleanupState(), e.payload.text)
               : createIdleCleanupState()
         );
+        if (e.payload.ok && e.payload.info) {
+          // 截图自动记历史：仅记录识别文本与译文，绝不保存截图原图
+          const payload = buildStudyPayloadFromWordInfo(
+            e.payload.info,
+            "screenshot",
+            e.payload.text ?? undefined
+          );
+          if (payload) recordHistory(payload).catch(() => {});
+        }
         const { virtual, work } = e.payload;
         inShotModeRef.current = true;
         // 居中基准取光标所在屏的工作区（排除任务栏），拿不到则退回虚拟屏
@@ -344,6 +365,7 @@ export default function Popup() {
     setShotTo("auto");
     setPdfCleanup(createIdleCleanupState());
     setCopied("");
+    setSavedVocab(false);
   }, []);
 
   // 收起轮询：visible ∧ ¬cursorInCard ∧ (blur 语义 ∨ 全局点击语义)，见 §5.1
@@ -379,6 +401,8 @@ export default function Popup() {
       const res = await invoke<WordInfo>("translate", { text: w });
       if (!isRequestCurrent(guardRef.current, req)) return; // 已有更新的查询，丢弃过期结果
       setInfo(res);
+      const payload = buildStudyPayloadFromWordInfo(res, "selection", w);
+      if (payload) recordHistory(payload).catch(() => {});
     } catch (err) {
       if (!isRequestCurrent(guardRef.current, req)) return;
       setInfo(null); // 失败要清掉旧内容，别让上一词的结果配着报错一起显示
@@ -437,6 +461,74 @@ export default function Popup() {
   const isDict = !!info && isDictSource(info.source);
   const dictLabel = info ? info.source_label || sourceLabel(info.source) : "";
 
+  const currentStudyPayload = inShot
+    ? shotResult?.info
+      ? buildStudyPayloadFromWordInfo(
+          shotResult.info,
+          "screenshot",
+          shotResult.info.word.trim() || shotResult.text || undefined
+        )
+      : null
+    : info
+      ? buildStudyPayloadFromWordInfo(
+          info,
+          "selection",
+          info.word.trim() || lastLooked.current || undefined
+        )
+      : null;
+  const currentStudyWord = currentStudyPayload?.word ?? "";
+
+  useEffect(() => {
+    if (!currentStudyWord) {
+      setSavedVocab(false);
+      return;
+    }
+    let cancelled = false;
+    const syncSaved = () => {
+      isVocabSaved(currentStudyWord)
+        .then((saved) => {
+          if (!cancelled) setSavedVocab(saved);
+        })
+        .catch(() => {});
+    };
+    syncSaved();
+    let unlisten: (() => void) | undefined;
+    listen("study-store-changed", () => {
+      if (!cancelled) syncSaved();
+    }).then((fn) => {
+      if (cancelled) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [currentStudyWord]);
+
+  const handleToggleVocab = () => {
+    if (!currentStudyPayload || vocabBusyRef.current) return;
+    vocabBusyRef.current = true;
+    toggleVocab(currentStudyPayload)
+      .then((res) => setSavedVocab(res.saved))
+      .catch(() => {})
+      .finally(() => {
+        vocabBusyRef.current = false;
+      });
+  };
+
+  const starButton = currentStudyPayload ? (
+    <button
+      type="button"
+      className={`${s.headCopy} icon-btn${savedVocab ? " ok starred" : ""}`}
+      title={savedVocab ? "取消收藏生词" : "收藏到生词本"}
+      aria-label={savedVocab ? "取消收藏生词" : "收藏到生词本"}
+      aria-pressed={savedVocab}
+      onClick={handleToggleVocab}
+    >
+      <StarIcon filled={savedVocab} />
+    </button>
+  ) : null;
+
   return (
     <div className={"card " + s.card} ref={cardRef}>
       {/* 顶部 padding 区是隐形拖拽热区：按住可移动窗口；窗口边缘仍可拉伸 */}
@@ -452,6 +544,7 @@ export default function Popup() {
             <span className={s.sourceBadge} title="当前词典来源">
               {dictLabel}
             </span>
+            {starButton}
             <button
               type="button"
               className={`${s.headCopy} icon-btn${copied === "translation" ? " ok" : ""}`}
@@ -556,6 +649,7 @@ export default function Popup() {
               label={shotResult.info.source_label || sourceLabel(shotResult.info.source)}
               copied={copied === "translation"}
               onCopy={() => doCopy("translation", shotResult.info!.senses.join("\n"))}
+              extraActions={starButton}
             >
               {shotResult.info.html ||
               (shotResult.info.en_defs?.length ?? 0) > 0 ||
@@ -577,6 +671,7 @@ export default function Popup() {
               label={dictLabel}
               copied={copied === "translation"}
               onCopy={() => doCopy("translation", info.senses.join("\n"))}
+              extraActions={starButton}
             >
               <SenseList senses={info.senses} className={s.shotSenses} />
             </ContentBox>

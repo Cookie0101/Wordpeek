@@ -301,6 +301,15 @@ button svg {
 .icon-btn.ok {
   color: var(--accent);
 }
+.icon-btn.starred {
+  color: #b4690e;
+}
+:root[data-theme="dark"] .icon-btn.starred {
+  color: #f2b63d;
+}
+.icon-btn.starred:hover {
+  background: var(--wash-hover);
+}
 .icon-btn:hover:not(.ok) {
   color: var(--ink);
   background: var(--wash-hover);

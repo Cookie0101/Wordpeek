@@ -41,6 +41,11 @@ export function saveTheme(theme: "system" | "light" | "dark") {
   return invoke("save_theme", { theme });
 }
 
+/** 开关本地查词历史记录（关闭后不写入新历史，生词本仍可正常使用） */
+export function saveHistoryEnabled(enabled: boolean) {
+  return invoke("save_history_enabled", { enabled });
+}
+
 /** 设置页直接开关划词轻提示（同步托盘与小点显隐） */
 export function setSelectionDot(enabled: boolean) {
   return invoke("set_selection_dot", { enabled });
