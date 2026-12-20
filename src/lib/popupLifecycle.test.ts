@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  acceptShot,
+  startShot,
   beginCycle,
   beginRequest,
   createPopupGuard,
@@ -48,4 +50,26 @@ test("closing popup invalidates pending positioning and translation tasks", () =
   invalidateAll(g);
   assert.equal(isCycleCurrent(g, cycle), false);
   assert.equal(isRequestCurrent(g, req), false);
+});
+
+test("only the newest capture can present a result, even if OCR completes in reverse", () => {
+  const g = createPopupGuard();
+  startShot(g, 1);
+  startShot(g, 2);
+  assert.equal(acceptShot(g, 1), undefined);
+  const latest = acceptShot(g, 2);
+  assert.equal(latest, g.lifecycle);
+  assert.equal(acceptShot(g, 1), undefined);
+  assert.equal(acceptShot(g, 2), undefined);
+  assert.equal(g.lifecycle, latest);
+});
+
+test("selection and dismissal suppress late OCR success or error", () => {
+  const g = createPopupGuard();
+  startShot(g, 1);
+  beginCycle(g);
+  assert.equal(acceptShot(g, 1), undefined);
+  startShot(g, 2);
+  invalidateAll(g);
+  assert.equal(acceptShot(g, 2), undefined);
 });

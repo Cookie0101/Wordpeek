@@ -122,6 +122,7 @@ export interface WordInfo {
 
 /** 截图翻译结果卡片载荷（screenshot-result 事件） */
 export interface ShotResult {
+  shotId: number;
   ok: boolean;
   text: string | null;
   info: WordInfo | null;

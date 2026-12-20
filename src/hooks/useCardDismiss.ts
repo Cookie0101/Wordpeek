@@ -9,10 +9,11 @@ import { externalClickAfterShow, pointInRect, shouldDismiss } from "../lib/cardD
  * macOS Accessory 应用的 makeKey 偶发不生效：焦点没立起来就永远不会有 blur，
  * 卡片只能退化成「全局鼠标」语义（要点外部两次、或先点内部再点外部才收）。多试几次把焦点立起来。
  */
-export async function focusCard(): Promise<boolean> {
+export async function focusCard(stale: () => boolean): Promise<boolean> {
   const win = getCurrentWindow();
   for (let i = 0; i < 6; i++) {
     try {
+      if (stale()) return false;
       await win.setFocus();
       if (await win.isFocused()) return true;
     } catch {
@@ -65,9 +66,15 @@ export function useCardDismiss(opts: {
 
     // 收起判定：事实逐项收集（IPC 失败一律按「事实未知，不收」处理，下一轮补上）
     const maybeHide = async () => {
+      const shownAt = shownAtRef.current;
       let focused: boolean;
       try {
+        if (!(await win.isVisible())) {
+          if (shownAt === shownAtRef.current) stopHideCheck();
+          return;
+        }
         focused = await win.isFocused();
+        if (disposed || shownAt !== shownAtRef.current) return;
       } catch {
         return;
       }
@@ -120,7 +127,8 @@ export function useCardDismiss(opts: {
           externalClick,
         })
       ) {
-        dismiss();
+        // 截图会临时隐藏卡片，此时失焦不能取消正在进行的 OCR。
+        if (await win.isVisible().catch(() => false) && !disposed && shownAt === shownAtRef.current) dismiss();
       }
     };
     // 收起 = 停轮询 + 执行组件的清状态动作（原版 hideAndReset 就以 stopHideCheck 开头；
@@ -142,6 +150,7 @@ export function useCardDismiss(opts: {
     // focus 只做「拿到过焦点」标记：轮询必须一直跑（mac 失焦后无新 blur，靠 blur
     // 重启轮询会漏），焦点状态由不变式每轮现查
     const unlistenFocus = win.listen("tauri://focus", () => {
+      startHideCheck();
       everFocusedRef.current = true;
     });
 

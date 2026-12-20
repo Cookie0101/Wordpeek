@@ -13,6 +13,7 @@
   "permissions": [
     "core:event:default",
     "core:window:allow-is-focused",
+    "core:window:allow-is-visible",
     "core:window:allow-start-dragging",
     "core:window:allow-show",
     "core:window:allow-hide",

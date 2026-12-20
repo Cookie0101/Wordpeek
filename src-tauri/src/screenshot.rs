@@ -1,11 +1,13 @@
 //! 截图翻译会话：触发抓屏定格、遮罩窗口、框选后 OCR+翻译。从 main.rs 整体迁出（纯移动不改逻辑）。
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::windows::{hide_window, show_window};
 use crate::{translate, FlagGuard};
 
+/// 结果按抓屏顺序判定，避免旧 OCR 的晚到结果抢占新卡片。
+static SHOT_ID: AtomicU64 = AtomicU64::new(0);
 /// 截图进行中的去重标志：连按热键时后一场直接忽略（两个会话会抢同一扇遮罩窗）
 static SCREENSHOT_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 
@@ -34,6 +36,7 @@ pub(crate) struct ScreenshotState(parking_lot::Mutex<ScreenshotSession>);
 
 #[derive(Default)]
 struct ScreenshotSession {
+    id: u64,
     screen: Option<crate::capture::CapturedScreen>,
     main_was_visible: bool,
 }
@@ -95,6 +98,8 @@ fn open_session(app: &AppHandle) -> bool {
     // 抓屏前刷新 macOS 屏幕缓存并藏自家窗口：否则设置窗/结果卡片会被拍进截图
     crate::platform::refresh_screens(app);
     crate::windows::close_settings(app);
+    let id = SHOT_ID.fetch_add(1, Ordering::SeqCst) + 1;
+    let _ = app.emit_to("main", "screenshot-start", id);
     let main_was_visible = hide_window(app, "main");
     // 抓屏失败/找不到遮罩窗时要恢复刚才藏掉的主窗，否则卡片凭空消失
     let restore_windows = || show_window(app, "main", main_was_visible);
@@ -130,6 +135,7 @@ fn open_session(app: &AppHandle) -> bool {
     let state = app.state::<ScreenshotState>();
     {
         let mut session = state.0.lock();
+        session.id = id;
         session.screen = Some(screen);
         session.main_was_visible = main_was_visible;
     }
@@ -256,6 +262,7 @@ fn shot_payload(
     ctx: &serde_json::Value,
 ) -> serde_json::Value {
     serde_json::json!({
+        "shotId": ctx["shotId"],
         "ok": ok,
         "text": text,
         "info": info,
@@ -290,7 +297,9 @@ pub(crate) fn screenshot_finish(app: AppHandle, x: i32, y: i32, w: i32, h: i32) 
     // 定位信息先提取，随后释放全屏像素（OCR 期间不再需要 ~23MB RGBA）
     let (vx, vy, vw, vh) = (screen.origin_x, screen.origin_y, screen.width, screen.height);
     drop(screen.rgba);
+    let id = session.id;
     let ctx = serde_json::json!({
+        "shotId": id,
         "sel": { "x": cx, "y": cy, "w": cw, "h": ch },
         "virtual": { "x": vx, "y": vy, "width": vw, "height": vh },
         "mouse": { "x": mx, "y": my },
@@ -308,6 +317,7 @@ pub(crate) fn screenshot_finish(app: AppHandle, x: i32, y: i32, w: i32, h: i32) 
             .clone();
         let payload = match crate::ocr::recognize(&png, &ocr_lang) {
             Ok(lines) => {
+                if SHOT_ID.load(Ordering::SeqCst) != id { return; }
                 let raw = lines
                     .iter()
                     .map(|l| l.text.as_str())
@@ -336,7 +346,9 @@ pub(crate) fn screenshot_finish(app: AppHandle, x: i32, y: i32, w: i32, h: i32) 
             }
             Err(e) => shot_payload(false, None, None, Some(e), &ctx),
         };
-        let _ = app.emit_to("main", "screenshot-result", payload);
+        if SHOT_ID.load(Ordering::SeqCst) == id {
+            let _ = app.emit_to("main", "screenshot-result", payload);
+        }
     });
     Ok(())
 }

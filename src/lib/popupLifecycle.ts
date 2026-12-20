@@ -4,6 +4,7 @@
  * - request 令牌：划词查词、截图重译共享同一递增序号，新截图到达或关窗时立即作废在途翻译，杜绝「B 的原文配 A 的译文」。
  */
 export interface PopupGuard {
+  pendingShot?: number;
   lifecycle: number;
   request: number;
 }
@@ -14,6 +15,7 @@ export function createPopupGuard(): PopupGuard {
 
 /** 新的划词或截图事件进入：推进生命周期代次并作废旧翻译请求 */
 export function beginCycle(guard: PopupGuard): number {
+  guard.pendingShot = undefined;
   guard.lifecycle += 1;
   guard.request += 1;
   return guard.lifecycle;
@@ -27,6 +29,7 @@ export function beginRequest(guard: PopupGuard): number {
 
 /** 关窗/重置：同时作废所有在途定位任务与翻译请求 */
 export function invalidateAll(guard: PopupGuard): void {
+  guard.pendingShot = undefined;
   guard.lifecycle += 1;
   guard.request += 1;
 }
@@ -37,4 +40,15 @@ export function isCycleCurrent(guard: PopupGuard, token: number): boolean {
 
 export function isRequestCurrent(guard: PopupGuard, token: number): boolean {
   return guard.request === token;
+}
+
+// 抓屏时暂停旧窗口定位。取消框选时原卡片仍可接收之前的翻译结果。
+export function startShot(guard: PopupGuard, id: number): void {
+  guard.lifecycle++;
+  guard.pendingShot = id;
+}
+
+export function acceptShot(guard: PopupGuard, id: number): number | undefined {
+  if (guard.pendingShot !== id) return undefined;
+  return beginCycle(guard);
 }

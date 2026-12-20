@@ -21,6 +21,8 @@ import { focusCard, useCardDismiss } from "../../hooks/useCardDismiss";
 import { isSentenceText } from "../../lib/text";
 import { isDictSource, sourceLabel } from "../../lib/sourceLabels";
 import {
+  acceptShot,
+  startShot,
   beginCycle,
   beginRequest,
   createPopupGuard,
@@ -117,6 +119,7 @@ export default function Popup() {
 
   useEffect(() => {
     let unlistenSelection: (() => void) | undefined;
+    let unlistenStart: (() => void) | undefined;
     let unlistenShot: (() => void) | undefined;
     let unlistenResized: (() => void) | undefined;
     let widthTimer: number | undefined;
@@ -142,11 +145,11 @@ export default function Popup() {
       }
       // 只改宽不改高（高度由 refit 按内容决定）；已经是目标宽就不动，避开 resize 事件噪声。
       // 失败（ACL 未授权等）不能阻断后面的 show，否则卡片永远出不来
-      const applyWidth = async (logicalW: number) => {
+      const applyWidth = async (logicalW: number, stale: () => boolean) => {
         try {
           const scale = await win.scaleFactor();
           const inner = await win.innerSize();
-          if (Math.abs(inner.width / scale - logicalW) < 0.5) return;
+          if (stale() || Math.abs(inner.width / scale - logicalW) < 0.5) return;
           await win.setSize(new LogicalSize(logicalW, inner.height / scale));
         } catch (err) {
           console.error("设置卡片宽度失败", err);
@@ -157,13 +160,13 @@ export default function Popup() {
       const sel = await listen<Selection>("selection", async (e) => {
         // 统一生命周期代次：新划词、新截图或关窗都会立即让旧的定位/显示任务失效
         const myCycle = beginCycle(guardRef.current);
-        const stale = () => !isCycleCurrent(guardRef.current, myCycle);
+        const stale = () => disposed || !isCycleCurrent(guardRef.current, myCycle);
         const { text, x, y } = e.payload;
         setShotResult(null); // 新的划词到达，退出截图模式
         inShotModeRef.current = false;
         // 翻译请求先发出（不等定位），与下面的 setPosition/DPI 等待并行跑
         const lookupDone = lookup(text.trim());
-        await applyWidth(selWidth);
+        await applyWidth(selWidth, stale);
         if (stale()) return;
         // 跨屏 setPosition 触发 WM_DPICHANGED，tao 异步按「保持逻辑尺寸」重设窗口会覆盖
         // refit 的尺寸；scale 变了就等窗口尺寸稳定再 show+refit
@@ -197,17 +200,23 @@ export default function Popup() {
         await win.setFocus();
         // macOS Accessory 应用 makeKey 偶发不生效：焦点没立起来 blur 通道就整个
         // 失灵，卡片失去「点外面收起」的触发器，多试几次把焦点立起来
-        if (!stale()) focusCard();
+        if (!stale()) focusCard(stale);
       });
       if (disposed) sel();
       else unlistenSelection = sel;
 
+      const started = await listen<number>("screenshot-start", (e) => {
+        if (!disposed) startShot(guardRef.current, e.payload);
+      });
+      if (disposed) return started();
+      unlistenStart = started;
+
       // 截图结果回来时主窗口多半隐藏着：先定位到鼠标旁再 show+focus；
       // 用真实窗口尺寸（outerSize，物理像素）锚制，避免估算偏差导致漂移
       const shot = await listen<ShotResult>("screenshot-result", async (e) => {
-        // beginCycle 同步推进 lifecycle 与 request 代次，立刻作废上一张截图的在途重译与旧划词定位
-        const myCycle = beginCycle(guardRef.current);
-        const stale = () => !isCycleCurrent(guardRef.current, myCycle);
+        const myCycle = acceptShot(guardRef.current, e.payload.shotId);
+        if (myCycle === undefined) return;
+        const stale = () => disposed || !isCycleCurrent(guardRef.current, myCycle);
         setBusy(false);
         setError("");
         setShotResult(e.payload);
@@ -238,7 +247,7 @@ export default function Popup() {
           // 先落到截图所在屏（跳屏时 Windows 按该屏缩放重新解释窗口）→ 撑到 560 宽 → 隐藏态量定高度
           await centerAt();
           if (stale()) return;
-          await applyWidth(SHOT_CARD_WIDTH);
+          await applyWidth(SHOT_CARD_WIDTH, stale);
           if (stale()) return;
           await new Promise((r) => setTimeout(r, 0));
           if (stale()) return;
@@ -257,7 +266,7 @@ export default function Popup() {
         await win.setFocus();
         // 和选词路径同样的问题：没 await show 就 setFocus，焦点常立不起来，
         // 只能退化成「先点内部再点外部」才收得掉
-        if (!stale()) await focusCard();
+        if (!stale()) await focusCard(stale);
       });
       if (disposed) shot();
       else unlistenShot = shot;
@@ -266,7 +275,9 @@ export default function Popup() {
       let savedWidth = 0;
       const resized = await win.onResized(async (e) => {
         if (inShotModeRef.current) return; // 截图卡宽度固定 560，不写进 popup_width
+        const cycle = guardRef.current.lifecycle;
         const s = await win.scaleFactor();
+        if (disposed || inShotModeRef.current || !isCycleCurrent(guardRef.current, cycle)) return;
         const w = e.payload.width / s;
         selWidth = w;
         if (Math.abs(w - savedWidth) <= 0.5) return;
@@ -285,6 +296,7 @@ export default function Popup() {
     return () => {
       disposed = true;
       unlistenSelection?.();
+      unlistenStart?.();
       unlistenShot?.();
       unlistenResized?.();
       if (widthTimer !== undefined) clearTimeout(widthTimer);
@@ -295,7 +307,7 @@ export default function Popup() {
   // 纯函数在 lib/cardDismiss.ts），这里只负责执行
   const hideAndReset = useCallback(() => {
     invalidateAll(guardRef.current);
-    inShotModeRef.current = false;
+    // 保持截图宽度保护直到下一次划词，忽略隐藏后的延迟 resize。
     win.hide();
     lastLooked.current = "";
     setWord("");
