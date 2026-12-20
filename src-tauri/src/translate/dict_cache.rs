@@ -85,7 +85,13 @@ fn parse_store_json(raw: &str) -> HashMap<String, CacheEntry> {
     for (k, v) in parsed {
         let entry = match v {
             StoredEntry::WithMeta(e) => e,
-            StoredEntry::Legacy(info) => CacheEntry { info, last_used: 0 },
+            StoredEntry::Legacy(info) => {
+                // 旧版把查询键转成小写。词头仅大小写不同时以词头恢复原键。
+                let original = norm_key(&info.word);
+                let key = if original.to_lowercase() == k { original } else { k };
+                out.entry(key).or_insert(CacheEntry { info, last_used: 0 });
+                continue;
+            }
         };
         out.insert(k, entry);
     }
@@ -108,45 +114,18 @@ pub(crate) fn norm_key(word: &str) -> String {
     word.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// 判断是否为全大写缩写（如 US / AI / IT / NATO）：全大写词绝不回退到小写缓存
-fn is_all_caps_word(s: &str) -> bool {
-    let mut has_upper = false;
-    for c in s.chars() {
-        if c.is_ascii_lowercase() {
-            return false;
-        }
-        if c.is_ascii_uppercase() {
-            has_upper = true;
-        }
-    }
-    has_upper
-}
-
-/// 读取某词典源的本地离线缓存（命中即 < 0.1ms 返回并刷新 LRU 时间戳）。
-/// - `allow_lower_fallback = false`（离线优先模式）：严格区分大小写，杜绝 Polish/polish 等误命中；
-/// - `allow_lower_fallback = true`（仅离线模式）：精确未命中且非全大写缩写时，才允许回退小写词条（如句首 Hello）。
-pub(crate) fn get(source: &str, word: &str, allow_lower_fallback: bool) -> Option<WordInfo> {
+/// 两种离线模式均精确匹配。访问时间合并到下一次写入或退出刷新。
+pub(crate) fn get(source: &str, word: &str) -> Option<WordInfo> {
     let key = norm_key(word);
     if key.is_empty() {
         return None;
     }
     let mut map = stores().lock();
     ensure_loaded(&mut map, source);
-    let bucket = map.get_mut(source)?;
-    if let Some(entry) = bucket.get_mut(&key) {
-        entry.last_used = next_tick();
-        return Some(entry.info.clone());
-    }
-    if allow_lower_fallback && !is_all_caps_word(&key) {
-        let lower = key.to_lowercase();
-        if lower != key {
-            if let Some(entry) = bucket.get_mut(&lower) {
-                entry.last_used = next_tick();
-                return Some(entry.info.clone());
-            }
-        }
-    }
-    None
+    let entry = map.get_mut(source)?.get_mut(&key)?;
+    entry.last_used = next_tick();
+    dirty().lock().insert(source.to_string());
+    Some(entry.info.clone())
 }
 
 fn insert_with_lru(
@@ -196,33 +175,41 @@ fn schedule_flush() {
     {
         return;
     }
-    std::thread::spawn(|| loop {
-        std::thread::sleep(FLUSH_DEBOUNCE);
-        flush_all();
-        FLUSH_SCHEDULED.store(false, Ordering::SeqCst);
-        // 双检：防止刚清标志的瞬间又有新写入进入 dirty 而没人调度
-        if dirty().lock().is_empty() {
-            break;
-        }
-        if FLUSH_SCHEDULED
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .is_err()
-        {
-            break;
+    std::thread::spawn(|| {
+        let mut delay = FLUSH_DEBOUNCE;
+        loop {
+            std::thread::sleep(delay);
+            delay = if flush_pending() {
+                FLUSH_DEBOUNCE
+            } else {
+                (delay * 2).min(Duration::from_secs(30))
+            };
+            FLUSH_SCHEDULED.store(false, Ordering::SeqCst);
+            // 双检：防止刚清标志的瞬间又有新写入进入 dirty 而没人调度
+            if dirty().lock().is_empty() {
+                break;
+            }
+            if FLUSH_SCHEDULED
+                .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                .is_err()
+            {
+                break;
+            }
         }
     });
 }
 
 /// 将所有待落盘的词典缓存同步原子写盘（后台防抖线程与应用退出钩子共用）
 pub(crate) fn flush_all() {
+    if !flush_pending() {
+        flush_pending();
+    }
+}
+
+fn flush_pending() -> bool {
     let _guard = WRITE_LOCK.lock();
-    let sources: Vec<String> = {
-        let mut d = dirty().lock();
-        if d.is_empty() {
-            return;
-        }
-        d.drain().collect()
-    };
+    let sources: Vec<String> = dirty().lock().drain().collect();
+    let mut ok = true;
     for source in sources {
         let Some(path) = file_for(&source) else {
             continue;
@@ -231,23 +218,28 @@ pub(crate) fn flush_all() {
             let map = stores().lock();
             map.get(&source).cloned().unwrap_or_default()
         };
-        if snapshot.is_empty() {
-            if path.exists() {
-                let _ = std::fs::remove_file(&path);
-            }
-            continue;
-        }
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let Ok(json) = serde_json::to_string(&snapshot) else {
-            continue;
-        };
-        let tmp = path.with_extension("json.tmp");
-        if std::fs::write(&tmp, json).is_ok() {
-            let _ = std::fs::rename(&tmp, &path);
+        if let Err(err) = persist(&path, &snapshot) {
+            eprintln!("[dict-cache] {source} 写入失败，将重试: {err}");
+            dirty().lock().insert(source);
+            ok = false;
         }
     }
+    ok
+}
+
+fn persist(path: &std::path::Path, snapshot: &HashMap<String, CacheEntry>) -> std::io::Result<()> {
+    if snapshot.is_empty() {
+        return match std::fs::remove_file(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            result => result,
+        };
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_vec(snapshot)?)?;
+    std::fs::rename(tmp, path)
 }
 
 /// 查询各在线词典当前已缓存的词条数（供设置页展示）
@@ -297,16 +289,12 @@ mod tests {
         put(src, "us", &sample_word("us", "pron. 我们"));
         put(src, "Polish", &sample_word("Polish", "adj. 波兰的"));
 
-        // 离线优先（strict）：US 不能命中 us，polish 不能命中 Polish
-        assert!(get(src, "US", false).is_none());
-        assert_eq!(get(src, "us", false).unwrap().senses[0], "pron. 我们");
-        assert!(get(src, "polish", false).is_none());
-        assert_eq!(get(src, "Polish", false).unwrap().senses[0], "adj. 波兰的");
-
-        // 仅离线（allow_lower_fallback）：全大写 US 依然不回退到 us；但句首首字母大写可回退
-        assert!(get(src, "US", true).is_none());
-        put(src, "hello", &sample_word("hello", "int. 你好"));
-        assert_eq!(get(src, "Hello", true).unwrap().senses[0], "int. 你好");
+        assert!(get(src, "US").is_none());
+        assert_eq!(get(src, "us").unwrap().senses[0], "pron. 我们");
+        assert!(get(src, "polish").is_none());
+        assert_eq!(get(src, "Polish").unwrap().senses[0], "adj. 波兰的");
+        put(src, "may", &sample_word("may", "可能"));
+        assert!(get(src, "May").is_none());
 
         let _ = clear(src);
     }
@@ -331,5 +319,34 @@ mod tests {
         let parsed = parse_store_json(legacy_json);
         assert_eq!(parsed["apple"].info.senses, vec!["n. 苹果"]);
         assert_eq!(parsed["apple"].last_used, 0);
+        let old = legacy_json.replace("apple", "us").replace(r#""word":"us""#, r#""word":"US""#);
+        let migrated = parse_store_json(&old);
+        assert!(migrated.contains_key("US"));
+        assert!(!migrated.contains_key("us"));
+    }
+
+    #[test]
+    fn failed_flush_retries_and_clear_does_not_resurrect_entries() {
+        let dir = std::env::temp_dir().join(format!("wp-cache-{}", std::process::id()));
+        init_cache_dir(dir.clone());
+        let src = "test_flush_retry";
+        let path = file_for(src).unwrap();
+        let tmp = path.with_extension("json.tmp");
+        std::fs::create_dir_all(&tmp).unwrap(); // 阻塞临时文件写入
+        put(src, "May", &sample_word("May", "五月"));
+        assert!(!flush_pending());
+        assert!(dirty().lock().contains(src));
+        std::fs::remove_dir(&tmp).unwrap();
+        flush_all();
+        stores().lock().remove(src);
+        assert_eq!(get(src, "May").unwrap().senses[0], "五月");
+        flush_all();
+        assert!(parse_store_json(&std::fs::read_to_string(&path).unwrap()).contains_key("May"));
+        put(src, "us", &sample_word("us", "我们"));
+        clear(src).unwrap();
+        flush_all();
+        std::thread::sleep(FLUSH_DEBOUNCE * 2 + Duration::from_millis(100));
+        assert!(!path.exists());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

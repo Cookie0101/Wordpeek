@@ -288,8 +288,7 @@ pub async fn translate_text(cfg: &AppConfig, text: &str, to: &str) -> Result<Wor
             }
             let label = dict_base_label(&ds.id);
             if mode == "offline_first" || mode == "offline_only" {
-                let allow_lower_fallback = mode == "offline_only";
-                if let Some(mut cached) = dict_cache::get(&ds.id, text, allow_lower_fallback) {
+                if let Some(mut cached) = dict_cache::get(&ds.id, text) {
                     cached.source_label = Some(format!("{label} · 离线缓存"));
                     return Ok(cached);
                 }
