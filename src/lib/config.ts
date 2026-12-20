@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { DictSourceConfig, MdxDictConfig, PickedMdx } from "../types";
 
 /** 各设置模块独立落盘：每处只写自己的字段，互不覆盖（后端按模块合成写盘） */
 
@@ -62,4 +63,29 @@ export function getAutostart() {
 /** 开启或关闭开机自启，返回生效后的真实状态 */
 export function setAutostart(enabled: boolean) {
   return invoke<boolean>("set_autostart", { enabled });
+}
+
+/** 弹出系统文件选择器导入本地 .mdx 词典，返回路径、默认名称与词条数 */
+export function pickMdxFile() {
+  return invoke<PickedMdx | null>("pick_mdx_file");
+}
+
+/** 保存本地离线 .mdx 词典列表（含重命名、开关、排序、删除） */
+export function saveMdxDicts(dicts: MdxDictConfig[]) {
+  return invoke("save_mdx_dicts", { dicts });
+}
+
+/** 保存在线 / 离线缓存词典源顺序与模式（有道 / 剑桥 / 欧路） */
+export function saveDictSources(dictSources: DictSourceConfig[]) {
+  return invoke("save_dict_sources", { dictSources });
+}
+
+/** 查询内置在线词典各自已缓存的本地词条数量 */
+export function getDictCacheStats() {
+  return invoke<Record<string, number>>("get_dict_cache_stats");
+}
+
+/** 清空指定内置词典的本地离线缓存 */
+export function clearDictCache(source: string) {
+  return invoke("clear_dict_cache", { source });
 }

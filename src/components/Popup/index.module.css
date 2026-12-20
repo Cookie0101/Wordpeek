@@ -13,6 +13,25 @@
   margin-bottom: 8px;
   pointer-events: none;
 }
+.headActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  pointer-events: auto;
+}
+.sourceBadge {
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  background: var(--wash);
+  color: var(--ink-3);
+  font-size: var(--t-micro);
+  line-height: 16px;
+}
 .headCopy {
   pointer-events: auto;
 }

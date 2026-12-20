@@ -9,6 +9,7 @@ import SourceBox from "../SourceBox";
 import LoadingOverlay from "../LoadingOverlay";
 import TranslateBar from "../TranslateBar";
 import Phonetic from "../Phonetic";
+import DictContent from "../DictContent";
 import DictPop from "../DictPop";
 import { sourceLabel } from "../../lib/sourceLabels";
 import s from "./index.module.css";
@@ -140,15 +141,20 @@ export default function InputPage() {
         {error && <div className="error">{error}</div>}
         {(() => {
           // 默认翻译一行（单词带音标行，句子灰框）：沿用 SourceCompare 行样式
+          const hasRichDict =
+            !!defaultInfo &&
+            (Boolean(defaultInfo.html) ||
+              (defaultInfo.en_defs?.length ?? 0) > 0 ||
+              (defaultInfo.examples?.length ?? 0) > 0);
           const rows: CompareRow[] = [
             ...(defaultInfo
               ? [{
                   source: defaultInfo.source,
-                  label: sourceLabel(defaultInfo.source, "默认翻译"),
+                  label: defaultInfo.source_label || sourceLabel(defaultInfo.source, "默认翻译"),
                   ok: true,
                   senses: defaultInfo.senses,
                   error: null,
-                  // 查到音标＝有道单词条目：在默认翻译行内补上与划词同款的「单词 + 音标」行，句子无音标不显示
+                  // 查到音标＝单词条目：在默认翻译行内补上与划词同款的「单词 + 音标」行，句子无音标不显示
                   wordLine:
                     defaultInfo.usphone || defaultInfo.ukphone ? (
                       <div className="word-line">
@@ -160,6 +166,15 @@ export default function InputPage() {
                         />
                       </div>
                     ) : undefined,
+                  customBody: hasRichDict ? (
+                    <DictContent
+                      info={defaultInfo}
+                      onJump={(w) => {
+                        setText(w);
+                        runWith(w, mode);
+                      }}
+                    />
+                  ) : undefined,
                 }]
               : []),
           ];

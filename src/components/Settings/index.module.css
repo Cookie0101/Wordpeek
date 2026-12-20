@@ -499,6 +499,195 @@
   line-height: 1.55;
 }
 
+/* ===== 词典配置区（本地 MDX + 在线/离线缓存词典） ===== */
+.groupHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.groupHeader .groupTitle {
+  margin-bottom: 0;
+}
+.emptyMdx {
+  padding: 11px 12px;
+  font-size: var(--t-small);
+  color: var(--ink-3);
+  line-height: 1.55;
+}
+.emptyMdx code {
+  font-family: var(--font-mono);
+  font-size: var(--t-micro);
+  color: var(--ink-2);
+}
+.dictRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px 9px 10px;
+  transition: background-color var(--dur) var(--ease);
+}
+.dictRow:hover {
+  background: var(--wash);
+}
+.orderBtns {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 0 0 auto;
+}
+.orderBtn {
+  width: 18px;
+  height: 14px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: none;
+  color: var(--ink-3);
+  font-size: 10px;
+  line-height: 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    color var(--dur) var(--ease),
+    background-color var(--dur) var(--ease);
+}
+.orderBtn:hover:not(:disabled) {
+  background: var(--paper-raised);
+  border-color: var(--line);
+  color: var(--ink);
+}
+.orderBtn:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+.dictInfo {
+  flex: 1;
+  min-width: 0;
+}
+.dictName {
+  font-size: var(--t-body);
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.35;
+}
+.accItem.off .dictName,
+.accItem.off .mdxNameInput {
+  color: var(--ink-3);
+}
+.dictSub {
+  margin-top: 2px;
+  font-size: var(--t-micro);
+  color: var(--ink-3);
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dotSep {
+  margin: 0 4px;
+}
+.clearCacheBtn {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  background: var(--paper-raised);
+  color: var(--ink-2);
+  font-size: 11px;
+  line-height: 16px;
+  cursor: pointer;
+  transition:
+    color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
+}
+.clearCacheBtn:hover:not(:disabled) {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.mdxNameInput {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 1px 5px;
+  margin-left: -5px;
+  border: 1px solid transparent;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-body);
+  font-weight: 600;
+  line-height: 1.35;
+  outline: none;
+  transition:
+    border-color var(--dur) var(--ease),
+    background-color var(--dur) var(--ease);
+}
+.mdxNameInput:hover:not(:disabled) {
+  border-color: var(--line);
+  background: var(--paper);
+}
+.mdxNameInput:focus {
+  border-color: var(--accent-line);
+  background: var(--paper-raised);
+}
+.removeBtn {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--ink-3);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    color var(--dur) var(--ease),
+    background-color var(--dur) var(--ease);
+}
+.removeBtn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+}
+.modeSelect {
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--paper-raised);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-small);
+  cursor: pointer;
+  outline: none;
+}
+.modeSelect:hover:not(:disabled) {
+  border-color: var(--accent-line);
+}
+.modeSelect:focus {
+  border-color: var(--accent);
+}
+.dictLegend {
+  margin-top: 5px;
+  padding-left: 2px;
+  font-size: var(--t-micro);
+  color: var(--ink-3);
+  line-height: 1.45;
+}
+.translateStatus {
+  margin-top: 10px;
+  font-size: var(--t-small);
+  line-height: 1.45;
+}
+
 /* macOS 自绘标题栏：让出 28px 头部 + 8px 面板留白 */
 :root[data-os="mac"] .layout {
   position: relative;

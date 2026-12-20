@@ -4,8 +4,8 @@ import type { SourceResult } from "../../types";
 import SenseList from "../SenseList";
 import { CheckIcon, CopyIcon } from "../icons";
 
-/** 对比行：额外源就是纯 SourceResult；默认翻译行可附单词音标行（仅 InputPage 用） */
-export type CompareRow = SourceResult & { wordLine?: ReactNode };
+/** 对比行：额外源就是纯 SourceResult；默认翻译行可附单词音标行及词典富文本体（仅 InputPage 用） */
+export type CompareRow = SourceResult & { wordLine?: ReactNode; customBody?: ReactNode };
 
 interface SourceCompareProps {
   rows: CompareRow[];
@@ -33,7 +33,7 @@ export default function SourceCompare({ rows, copied, onCopy }: SourceComparePro
           </div>
           {r.wordLine}
           {r.ok ? (
-            <SenseList senses={r.senses} />
+            r.customBody ?? <SenseList senses={r.senses} />
           ) : (
             <div className={s.error}>{r.error}</div>
           )}

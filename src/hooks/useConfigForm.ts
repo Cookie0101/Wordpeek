@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { AppConfig } from "../types";
+import type { AppConfig, DictMode, DictSourceConfig, MdxDictConfig } from "../types";
 import {
   saveSources,
   saveSettings,
@@ -9,8 +9,19 @@ import {
   getFailedHotkeys,
   getAutostart,
   setAutostart,
+  pickMdxFile,
+  saveMdxDicts,
+  saveDictSources,
+  getDictCacheStats,
+  clearDictCache,
 } from "../lib/config";
 import type { Theme } from "../lib/theme";
+
+const DEFAULT_DICT_SOURCES: DictSourceConfig[] = [
+  { id: "youdao", mode: "offline_first" },
+  { id: "cambridge", mode: "offline_first" },
+  { id: "eudic", mode: "offline_first" },
+];
 
 export type SettingsSection = "translate" | "hotkey" | "perm" | "about";
 export type HotkeyField = "hotkey" | "iconHotkey" | "inputHotkey" | "screenshotHotkey";
@@ -40,6 +51,13 @@ export const REPO_URL = "https://github.com/Cookie0101/Wordpeek";
 export function useConfigForm() {
   // 句子翻译源：默认只有必应；勾选 DeepL 后变成 ["deepl"]（必应仍在链尾兜底）
   const [sources, setSources] = useState<string[]>(["bing"]);
+  // 本地离线 .mdx 词典与内置在线/缓存词典配置
+  const [mdxDicts, setMdxDicts] = useState<MdxDictConfig[]>([]);
+  const [dictSources, setDictSources] = useState<DictSourceConfig[]>(DEFAULT_DICT_SOURCES);
+  const [cacheStats, setCacheStats] = useState<Record<string, number>>({});
+  const [importingMdx, setImportingMdx] = useState(false);
+  const [dictNotice, setDictNotice] = useState("");
+  const noticeTimerRef = useRef<number | undefined>(undefined);
   const [hotkey, setHotkey] = useState(DEFAULT_HOTKEYS.hotkey);
   const [screenshotHotkey, setScreenshotHotkey] = useState(DEFAULT_HOTKEYS.screenshotHotkey);
   const [inputHotkey, setInputHotkey] = useState(DEFAULT_HOTKEYS.inputHotkey);
@@ -70,6 +88,17 @@ export function useConfigForm() {
               ? cfg.sources
               : ["bing"]
           );
+          setMdxDicts(Array.isArray(cfg.mdx_dicts) ? cfg.mdx_dicts : []);
+          setDictSources(
+            Array.isArray(cfg.dict_sources) && cfg.dict_sources.length > 0
+              ? cfg.dict_sources
+              : DEFAULT_DICT_SOURCES
+          );
+          getDictCacheStats()
+            .then((stats) => {
+              if (!cancelled) setCacheStats(stats);
+            })
+            .catch(() => {});
           setHotkey(cfg.hotkey || DEFAULT_HOTKEYS.hotkey);
           setScreenshotHotkey(cfg.screenshot_hotkey || DEFAULT_HOTKEYS.screenshotHotkey);
           setInputHotkey(cfg.input_hotkey || DEFAULT_HOTKEYS.inputHotkey);
@@ -116,6 +145,7 @@ export function useConfigForm() {
       cancelled = true;
       unlistenDot?.();
       if (savedTimerRef.current !== undefined) clearTimeout(savedTimerRef.current);
+      if (noticeTimerRef.current !== undefined) clearTimeout(noticeTimerRef.current);
     };
   }, []);
 
@@ -123,6 +153,126 @@ export function useConfigForm() {
     setSaved(true);
     if (savedTimerRef.current !== undefined) clearTimeout(savedTimerRef.current);
     savedTimerRef.current = window.setTimeout(() => setSaved(false), 1800);
+  };
+
+  const flashNotice = (msg: string) => {
+    setDictNotice(msg);
+    if (noticeTimerRef.current !== undefined) clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => setDictNotice(""), 2600);
+  };
+
+  const persistMdx = (next: MdxDictConfig[], notice?: string) => {
+    if (loadFailed) return;
+    const prev = mdxDicts;
+    setMdxDicts(next);
+    setSaveError("");
+    saveMdxDicts(next)
+      .then(() => {
+        flashSaved();
+        if (notice) flashNotice(notice);
+      })
+      .catch((e) => {
+        setMdxDicts(prev);
+        setSaveError(String(e));
+      });
+  };
+
+  const importMdx = async () => {
+    if (loadFailed || importingMdx) return;
+    setImportingMdx(true);
+    setSaveError("");
+    try {
+      const picked = await pickMdxFile();
+      if (!picked) return;
+      const normPath = picked.path.toLowerCase();
+      const existsIdx = mdxDicts.findIndex((d) => d.path.toLowerCase() === normPath);
+      if (existsIdx >= 0) {
+        const next = mdxDicts.map((d, i) => (i === existsIdx ? { ...d, enabled: true } : d));
+        persistMdx(next, `「${mdxDicts[existsIdx].name}」已在列表中，已设为启用`);
+        return;
+      }
+      const next: MdxDictConfig[] = [
+        ...mdxDicts,
+        {
+          id: `mdx-${Date.now()}`,
+          name: picked.name,
+          path: picked.path,
+          enabled: true,
+        },
+      ];
+      persistMdx(next, `已导入「${picked.name}」（${picked.count.toLocaleString()} 词条）`);
+    } catch (err) {
+      setSaveError(String(err));
+    } finally {
+      setImportingMdx(false);
+    }
+  };
+
+  const renameMdx = (id: string, rawName: string) => {
+    const trimmed = rawName.trim();
+    const target = mdxDicts.find((d) => d.id === id);
+    if (!target || !trimmed || trimmed === target.name) return;
+    const next = mdxDicts.map((d) => (d.id === id ? { ...d, name: trimmed } : d));
+    persistMdx(next, `已重命名为「${trimmed}」`);
+  };
+
+  const toggleMdx = (id: string, enabled: boolean) => {
+    const next = mdxDicts.map((d) => (d.id === id ? { ...d, enabled } : d));
+    persistMdx(next);
+  };
+
+  const moveMdx = (id: string, dir: -1 | 1) => {
+    const idx = mdxDicts.findIndex((d) => d.id === id);
+    const to = idx + dir;
+    if (idx < 0 || to < 0 || to >= mdxDicts.length) return;
+    const next = [...mdxDicts];
+    [next[idx], next[to]] = [next[to], next[idx]];
+    persistMdx(next);
+  };
+
+  const removeMdx = (id: string) => {
+    const target = mdxDicts.find((d) => d.id === id);
+    const next = mdxDicts.filter((d) => d.id !== id);
+    persistMdx(next, target ? `已移除「${target.name}」` : undefined);
+  };
+
+  const persistDictSources = (next: DictSourceConfig[]) => {
+    if (loadFailed) return;
+    const prev = dictSources;
+    setDictSources(next);
+    setSaveError("");
+    saveDictSources(next)
+      .then(() => flashSaved())
+      .catch((e) => {
+        setDictSources(prev);
+        setSaveError(String(e));
+      });
+  };
+
+  const setDictMode = (id: string, mode: DictMode) => {
+    const next = dictSources.map((d) => (d.id === id ? { ...d, mode } : d));
+    persistDictSources(next);
+  };
+
+  const moveDictSource = (id: string, dir: -1 | 1) => {
+    const idx = dictSources.findIndex((d) => d.id === id);
+    const to = idx + dir;
+    if (idx < 0 || to < 0 || to >= dictSources.length) return;
+    const next = [...dictSources];
+    [next[idx], next[to]] = [next[to], next[idx]];
+    persistDictSources(next);
+  };
+
+  const clearCache = async (source: string) => {
+    setSaveError("");
+    try {
+      await clearDictCache(source);
+      const stats = await getDictCacheStats();
+      setCacheStats(stats);
+      flashNotice("已清空该词典的本地离线缓存");
+    } catch (err) {
+      setSaveError(String(err));
+    }
   };
 
   // DeepL 勾选开关：勾上 = DeepL 优先、必应兜底；取消 = 只走必应（必应不可关，所以永远至少有一个句子源）
@@ -218,6 +368,19 @@ export function useConfigForm() {
 
   return {
     sources,
+    mdxDicts,
+    dictSources,
+    cacheStats,
+    importingMdx,
+    dictNotice,
+    importMdx,
+    renameMdx,
+    toggleMdx,
+    moveMdx,
+    removeMdx,
+    setDictMode,
+    moveDictSource,
+    clearCache,
     hotkey, setHotkey, screenshotHotkey, setScreenshotHotkey,
     inputHotkey, setInputHotkey, iconHotkey, setIconHotkey,
     selectionDot, toggleSelectionDot,

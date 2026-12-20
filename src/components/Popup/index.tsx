@@ -6,6 +6,7 @@ import { LogicalSize, PhysicalPosition } from "@tauri-apps/api/dpi";
 import { savePopupWidth } from "../../lib/config";
 import type { Selection, ShotResult, WordInfo } from "../../types";
 import SenseList from "../SenseList";
+import DictContent from "../DictContent";
 import DictPop from "../DictPop";
 import LoadingOverlay from "../LoadingOverlay";
 import s from "./index.module.css";
@@ -18,7 +19,7 @@ import logo from "../../assets/logo.png";
 import { useAutoFitWindow } from "../../hooks/useAutoFitWindow";
 import { focusCard, useCardDismiss } from "../../hooks/useCardDismiss";
 import { isSentenceText } from "../../lib/text";
-import { sourceLabel } from "../../lib/sourceLabels";
+import { isDictSource, sourceLabel } from "../../lib/sourceLabels";
 
 /** 截图卡固定宽度（逻辑像素）：与输入翻译窗口同宽，原文框才装得下 */
 const SHOT_CARD_WIDTH = 560;
@@ -322,6 +323,9 @@ export default function Popup() {
 
 
   const shotLoading = inShot && busy;
+  // 词典类来源（本地 MDX / 有道 / 剑桥 / 欧路）统一走词典卡版式，整句源（DeepL / 必应）走原文框 + 译文框
+  const isDict = !!info && isDictSource(info.source);
+  const dictLabel = info ? info.source_label || sourceLabel(info.source) : "";
 
   return (
     <div className={"card " + s.card} ref={cardRef}>
@@ -333,24 +337,29 @@ export default function Popup() {
           <img src={logo} alt="" draggable={false} />
           Wordpeek<span className="app-beta">beta</span>
         </div>
-        {!inShot && info && info.source === "youdao" && (
-          <button
-            type="button"
-            className={`${s.headCopy} icon-btn${copied === "translation" ? " ok" : ""}`}
-            title="复制释义"
-            aria-label="复制释义"
-            onClick={() => doCopy("translation", info.senses.join("\n"))}
-          >
-            {copied === "translation" ? <CheckIcon /> : <CopyIcon />}
-          </button>
+        {!inShot && isDict && info && (
+          <div className={s.headActions}>
+            <span className={s.sourceBadge} title="当前词典来源">
+              {dictLabel}
+            </span>
+            <button
+              type="button"
+              className={`${s.headCopy} icon-btn${copied === "translation" ? " ok" : ""}`}
+              title="复制释义"
+              aria-label="复制释义"
+              onClick={() => doCopy("translation", info.senses.join("\n"))}
+            >
+              {copied === "translation" ? <CheckIcon /> : <CopyIcon />}
+            </button>
+          </div>
         )}
       </div>
 
       <div className="card-body" ref={bindBody}>
       {error && <div className="error">{error}</div>}
 
-      {/* 划词模式：有道词典 → 经典排版「单词 + 音标」一行；其它源（整句翻译降级）→ 保留原文框 */}
-      {!inShot && info && info.source === "youdao" && (
+      {/* 划词模式：词典源 → 经典排版「单词 + 音标」一行；句子源（整句/中译英）→ 保留原文框 */}
+      {!inShot && isDict && info && (
         <div className="word-line">
           <input
             className="word-big"
@@ -370,7 +379,7 @@ export default function Popup() {
           <Phonetic word={info.word} usphone={info.usphone} ukphone={info.ukphone} />
         </div>
       )}
-      {!inShot && info && info.source !== "youdao" && (
+      {!inShot && info && !isDict && (
         <SourceBox
           value={word}
           onChange={setWord}
@@ -414,7 +423,7 @@ export default function Popup() {
           {shotResult.error && <div className="error">{shotResult.error}</div>}
           {shotResult.info && (
             <ContentBox
-              label={sourceLabel(shotResult.info.source)}
+              label={shotResult.info.source_label || sourceLabel(shotResult.info.source)}
               copied={copied === "translation"}
               onCopy={() => doCopy("translation", shotResult.info!.senses.join("\n"))}
             >
@@ -424,19 +433,19 @@ export default function Popup() {
         </>
       )}
 
-      {/* 划词模式：非有道源（含整句及中译英短词）统一套 ContentBox 提供来源标签与一键复制；有道词典平铺词条 */}
+      {/* 划词模式：词典源展示本地 MDX HTML 或双解/例句/释义；句子源套 ContentBox 提供来源标签与一键复制 */}
       {!inShot && info && (
         <>
-          {info.source !== "youdao" || isSentenceText(info.word) ? (
+          {!isDict ? (
             <ContentBox
-              label={sourceLabel(info.source)}
+              label={dictLabel}
               copied={copied === "translation"}
               onCopy={() => doCopy("translation", info.senses.join("\n"))}
             >
               <SenseList senses={info.senses} className={s.shotSenses} />
             </ContentBox>
           ) : (
-            <SenseList senses={info.senses} />
+            <DictContent info={info} onJump={lookup} />
           )}
 
           {info.word_forms.length > 0 && (

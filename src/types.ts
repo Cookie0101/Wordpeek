@@ -5,11 +5,39 @@ export interface Selection {
   y: number;
 }
 
+/** 本地离线 .mdx 词典配置项（与后端 MdxDictConfig 对应） */
+export interface MdxDictConfig {
+  id: string;
+  name: string;
+  path: string;
+  enabled: boolean;
+}
+
+/** 内置词典的在线 / 离线缓存模式 */
+export type DictMode = "offline_first" | "offline_only" | "online_only" | "off";
+
+/** 在线 / 离线缓存词典源配置项（与后端 DictSourceConfig 对应） */
+export interface DictSourceConfig {
+  id: string;
+  mode: DictMode;
+}
+
+/** 挑选 .mdx 文件后返回的词典基础信息 */
+export interface PickedMdx {
+  path: string;
+  name: string;
+  count: number;
+}
+
 /** 配置文件结构（与后端 AppConfig 对应，snake_case） */
 export interface AppConfig {
   source: string;
   /** 句子翻译源勾选（有序即降级链）：deepl/bing，至少一个 */
   sources: string[];
+  /** 用户导入的本地离线 .mdx 词典（按顺序优先查词） */
+  mdx_dicts?: MdxDictConfig[];
+  /** 内置单词词典源顺序与在线/离线缓存模式（有道 / 剑桥 / 欧路） */
+  dict_sources?: DictSourceConfig[];
   hotkey: string;
   screenshot_hotkey: string;
   ocr_lang: string;
@@ -47,15 +75,28 @@ export interface SynoGroup {
   words: string[];
 }
 
+export interface ExampleItem {
+  en: string;
+  zh: string;
+}
+
 export interface WordInfo {
   word: string;
   source: string;
+  /** 可选展示名（如用户重命名的本地词典名，或「剑桥双解 · 离线缓存」） */
+  source_label?: string | null;
   usphone: string | null;
   ukphone: string | null;
   senses: string[];
   word_forms: WordForm[];
   synos: SynoGroup[];
   exam_types: string[];
+  /** 本地 MDX 词典清洗后的安全 HTML 富文本 */
+  html?: string | null;
+  /** 英文原版释义（如剑桥英汉双解） */
+  en_defs?: string[];
+  /** 双语例句 */
+  examples?: ExampleItem[];
 }
 
 /** 截图翻译结果卡片载荷（screenshot-result 事件） */
