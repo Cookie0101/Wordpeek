@@ -1,15 +1,19 @@
 //! 翻译模块：配置类型与持久化、命令层、语言检测。各翻译源实现在 sources/，执行链在 pipeline.rs。
 
+pub(crate) mod dict_cache;
+pub(crate) mod mdx;
 mod pipeline;
 mod sources;
 
 pub use pipeline::translate_text;
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use parking_lot::Mutex;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_dialog::DialogExt;
 
 
 /// 应用配置，持久化在 app_config_dir/config.json
@@ -48,6 +52,88 @@ pub struct AppConfig {
     /// 首次引导气泡已展示过（展示时即刻置位落盘，失败不重试）
     #[serde(default)]
     pub dot_guide_shown: bool,
+    /// 用户导入的本地离线 .mdx 词典列表（按顺序优先查词，支持自由重命名与排序）
+    #[serde(default)]
+    pub mdx_dicts: Vec<MdxDictConfig>,
+    /// 在线 / 离线缓存词典源顺序与模式（有道 / 剑桥 / 欧路）
+    #[serde(default = "default_dict_sources")]
+    pub dict_sources: Vec<DictSourceConfig>,
+}
+
+/// 支持在线 + 离线缓存双模式的内置词典源列表
+pub(crate) const KNOWN_DICT_SOURCES: &[&str] = &["youdao", "cambridge", "eudic"];
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_dict_mode() -> String {
+    "offline_first".into()
+}
+
+/// 用户导入的本地离线 .mdx 词典配置项
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq, Eq)]
+pub struct MdxDictConfig {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+/// 在线 / 离线缓存词典源配置：mode ∈ "offline_first" | "offline_only" | "online_only" | "off"
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq, Eq)]
+pub struct DictSourceConfig {
+    pub id: String,
+    #[serde(default = "default_dict_mode")]
+    pub mode: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct PickedMdx {
+    pub path: String,
+    pub name: String,
+    pub count: u64,
+}
+
+pub(crate) fn default_dict_sources() -> Vec<DictSourceConfig> {
+    KNOWN_DICT_SOURCES
+        .iter()
+        .map(|&id| DictSourceConfig {
+            id: id.into(),
+            mode: default_dict_mode(),
+        })
+        .collect()
+}
+
+pub(crate) fn normalize_dict_mode(mode: &str) -> String {
+    match mode {
+        "offline_first" | "offline_only" | "online_only" | "off" => mode.to_string(),
+        _ => default_dict_mode(),
+    }
+}
+
+/// 词典源列表归一化：去重、剔除未知 id、修复非法 mode、补齐新增的内置词典源
+pub(crate) fn migrate_dict_sources(cfg: &mut AppConfig) {
+    let mut seen = HashSet::new();
+    let mut normalized = Vec::new();
+    for ds in &cfg.dict_sources {
+        if KNOWN_DICT_SOURCES.contains(&ds.id.as_str()) && seen.insert(ds.id.clone()) {
+            normalized.push(DictSourceConfig {
+                id: ds.id.clone(),
+                mode: normalize_dict_mode(&ds.mode),
+            });
+        }
+    }
+    for &id in KNOWN_DICT_SOURCES {
+        if seen.insert(id.to_string()) {
+            normalized.push(DictSourceConfig {
+                id: id.into(),
+                mode: default_dict_mode(),
+            });
+        }
+    }
+    cfg.dict_sources = normalized;
 }
 
 fn default_source() -> String {
@@ -124,6 +210,8 @@ impl Default for AppConfig {
             selection_dot: default_selection_dot(),
             dot_guide_shown: false,
             theme: default_theme(),
+            mdx_dicts: Vec::new(),
+            dict_sources: default_dict_sources(),
         }
     }
 }
@@ -146,11 +234,20 @@ pub struct SynoGroup {
     pub words: Vec<String>,
 }
 
-/// 翻译结果：youdao 填充全部字段，baidu 只填 senses
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq, Eq)]
+pub struct ExampleItem {
+    pub en: String,
+    pub zh: String,
+}
+
+/// 翻译结果：词典源填充音标/释义/词形/例句/HTML，句子源只填 senses
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
 pub struct WordInfo {
     pub word: String,
     pub source: String,
+    /// 可选展示名（如用户重命名的本地词典名，或「剑桥双解 · 离线缓存」）
+    #[serde(default)]
+    pub source_label: Option<String>,
     pub usphone: Option<String>,
     pub ukphone: Option<String>,
     /// 含词性的释义，如 "n. 错误，差错"
@@ -158,6 +255,15 @@ pub struct WordInfo {
     pub word_forms: Vec<WordForm>,
     pub synos: Vec<SynoGroup>,
     pub exam_types: Vec<String>,
+    /// 本地 MDX 词典清洗后的安全 HTML 富文本
+    #[serde(default)]
+    pub html: Option<String>,
+    /// 英文原版释义（如剑桥英汉双解）
+    #[serde(default)]
+    pub en_defs: Vec<String>,
+    /// 双语例句
+    #[serde(default)]
+    pub examples: Vec<ExampleItem>,
 }
 
 fn config_path(app: &AppHandle) -> Option<PathBuf> {
@@ -221,6 +327,7 @@ pub fn load_config(app: &AppHandle) -> AppConfig {
         }
     };
     migrate_sources(&mut cfg);
+    migrate_dict_sources(&mut cfg);
     cfg
 }
 
@@ -284,6 +391,121 @@ pub fn save_sources(
             vec!["bing".into()]
         };
     })
+}
+
+/// 弹出原生文件选择器挑选本地 `.mdx` 词典，并自动解析词典头部标题与词条数
+#[tauri::command]
+pub async fn pick_mdx_file(app: AppHandle) -> Result<Option<PickedMdx>, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("选择本地离线 MDX 词典")
+        .add_filter("MDict 离线词典 (*.mdx)", &["mdx"])
+        .pick_file(move |file_path| {
+            let _ = tx.send(file_path);
+        });
+    let Some(fp) = rx.await.map_err(|_| "文件选择已取消".to_string())? else {
+        return Ok(None);
+    };
+    let path = fp
+        .into_path()
+        .map_err(|e| format!("无法解析所选文件路径: {e}"))?;
+    let path_str = path.to_string_lossy().to_string();
+    let (name, count) = tokio::task::spawn_blocking(move || mdx::inspect_mdx(&path))
+        .await
+        .map_err(|e| format!("解析词典任务异常: {e}"))??;
+    Ok(Some(PickedMdx {
+        path: path_str,
+        name,
+        count,
+    }))
+}
+
+/// 保存本地离线 `.mdx` 词典列表（支持自由重命名、开关、排序与删除），不重注册快捷键
+#[tauri::command]
+pub fn save_mdx_dicts(
+    app: AppHandle,
+    state: State<SharedConfig>,
+    dicts: Vec<MdxDictConfig>,
+) -> Result<(), String> {
+    let path = config_path(&app).ok_or("无法定位配置目录")?;
+    let mut cleaned = Vec::new();
+    let mut seen_paths = HashSet::new();
+    for (idx, mut d) in dicts.into_iter().enumerate() {
+        let p = d.path.trim().to_string();
+        if p.is_empty() {
+            continue;
+        }
+        let dedup_key = if cfg!(windows) {
+            p.to_lowercase()
+        } else {
+            p.clone()
+        };
+        if !seen_paths.insert(dedup_key) {
+            continue;
+        }
+        d.path = p;
+        let name = d.name.trim().to_string();
+        d.name = if name.is_empty() {
+            Path::new(&d.path)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("本地词典")
+                .to_string()
+        } else {
+            name
+        };
+        if d.id.trim().is_empty() {
+            d.id = format!("mdx-{idx}");
+        }
+        cleaned.push(d);
+    }
+    let active_paths: Vec<String> = cleaned.iter().map(|d| d.path.clone()).collect();
+    let _write = CONFIG_WRITE.lock();
+    let snapshot = {
+        let mut guard = state.lock();
+        guard.mdx_dicts = cleaned;
+        guard.clone()
+    };
+    write_config(&path, &snapshot)?;
+    mdx::evict_unused(&active_paths);
+    let _ = app.emit("config-changed", ());
+    Ok(())
+}
+
+/// 保存在线 / 离线缓存词典源列表（排序 + 各源模式），不重注册快捷键
+#[tauri::command]
+pub fn save_dict_sources(
+    app: AppHandle,
+    state: State<SharedConfig>,
+    dict_sources: Vec<DictSourceConfig>,
+) -> Result<(), String> {
+    let path = config_path(&app).ok_or("无法定位配置目录")?;
+    let _write = CONFIG_WRITE.lock();
+    let snapshot = {
+        let mut guard = state.lock();
+        guard.dict_sources = dict_sources;
+        migrate_dict_sources(&mut guard);
+        guard.clone()
+    };
+    write_config(&path, &snapshot)?;
+    let _ = app.emit("config-changed", ());
+    Ok(())
+}
+
+/// 查询各内置在线词典当前已缓存的本地词条数量
+#[tauri::command]
+pub fn get_dict_cache_stats() -> HashMap<String, usize> {
+    dict_cache::stats(KNOWN_DICT_SOURCES)
+}
+
+/// 清空指定内置词典的本地离线缓存
+#[tauri::command]
+pub fn clear_dict_cache(source: String) -> Result<(), String> {
+    if !KNOWN_DICT_SOURCES.contains(&source.as_str()) {
+        return Err(format!("未知词典源: {source}"));
+    }
+    dict_cache::clear(&source)
 }
 
 /// 快捷键 + OCR 语言（快捷键 tab 的「保存」按钮）
@@ -588,5 +810,52 @@ mod tests {
         assert_eq!(detect_to("こんにちは世界"), "zh");
         assert_eq!(detect_to("日本語の翻訳テスト"), "zh");
         assert_eq!(detect_to("안녕하세요 반갑습니다"), "zh");
+    }
+
+    #[test]
+    fn migrate_dict_sources_fills_defaults_and_normalizes_modes() {
+        // 旧配置缺 dict_sources / mdx_dicts 时自动补齐三源离线优先
+        let mut cfg: AppConfig = serde_json::from_str("{}").unwrap();
+        migrate_dict_sources(&mut cfg);
+        assert!(cfg.mdx_dicts.is_empty());
+        assert_eq!(
+            cfg.dict_sources
+                .iter()
+                .map(|d| (d.id.as_str(), d.mode.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("youdao", "offline_first"),
+                ("cambridge", "offline_first"),
+                ("eudic", "offline_first"),
+            ]
+        );
+
+        // 保留用户顺序与有效模式，剔除未知源，修复非法模式，补齐遗漏源
+        cfg.dict_sources = vec![
+            DictSourceConfig {
+                id: "cambridge".into(),
+                mode: "online_only".into(),
+            },
+            DictSourceConfig {
+                id: "unknown".into(),
+                mode: "off".into(),
+            },
+            DictSourceConfig {
+                id: "youdao".into(),
+                mode: "bogus".into(),
+            },
+        ];
+        migrate_dict_sources(&mut cfg);
+        assert_eq!(
+            cfg.dict_sources
+                .iter()
+                .map(|d| (d.id.as_str(), d.mode.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("cambridge", "online_only"),
+                ("youdao", "offline_first"),
+                ("eudic", "offline_first"),
+            ]
+        );
     }
 }

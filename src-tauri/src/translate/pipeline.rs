@@ -1,21 +1,54 @@
-//! 翻译管线：按勾选顺序逐源尝试，首个成功即返回、全失败才报错；单源 15s 超时兜底保证永远能降级。
+//! 翻译管线：
+//! - 英文单词/短语（英→中）：先查本地离线 `.mdx` 词典（<1ms），再按用户配置顺序与模式查询在线/缓存词典（有道/剑桥/欧路），均未命中则降级到句子翻译源；
+//! - 整句/长段/中→英：直接走句子主源（DeepL 可选 + 必应兜底），避免单词词典无效等待。
 //! 能力过滤（supports）与就绪过滤（ready）统一在这里落地，源内不再散落方向判断。
 
-use crate::translate::{AppConfig, WordInfo};
+use crate::translate::{
+    AppConfig, DictSourceConfig, WordInfo, default_dict_sources, dict_cache, mdx,
+    normalize_dict_mode,
+};
 use super::sources::find_source;
 
-/// 翻译顺序：有道词典（单词，必用）在前；句子主源（单选）其次；必应永远垫底兜底
-pub(crate) fn build_order(cfg: &AppConfig) -> Vec<String> {
-    let mut order = vec!["youdao".into()];
+pub(crate) fn dict_base_label(id: &str) -> &'static str {
+    match id {
+        "youdao" => "有道词典",
+        "cambridge" => "剑桥双解",
+        "eudic" => "欧路词典",
+        _ => "词典",
+    }
+}
+
+fn effective_dict_sources(cfg: &AppConfig) -> Vec<DictSourceConfig> {
+    if cfg.dict_sources.is_empty() {
+        default_dict_sources()
+    } else {
+        cfg.dict_sources.clone()
+    }
+}
+
+/// 句子翻译顺序：DeepL（勾上才进链）在前；必应永远垫底兜底
+pub(crate) fn sentence_order(cfg: &AppConfig) -> Vec<String> {
+    let mut order = Vec::new();
     if cfg.sources.iter().any(|s| s == "deepl") {
         order.push("deepl".into());
     }
-    // 必应不靠勾选：主源挂了就用它兜底（选的就是必应时也只进链一次）
     order.push("bing".into());
     order
 }
 
-/// 能力过滤后的执行顺序：不声明支持该方向的源（如有道词典仅英→中）不进链
+/// 完整翻译源顺序：启用的词典源在前，句子主源与必应兜底在后
+pub(crate) fn build_order(cfg: &AppConfig) -> Vec<String> {
+    let mut order: Vec<String> = effective_dict_sources(cfg)
+        .into_iter()
+        .filter(|d| normalize_dict_mode(&d.mode) != "off")
+        .map(|d| d.id)
+        .collect();
+    order.extend(sentence_order(cfg));
+    order
+}
+
+/// 能力过滤后的执行顺序：不声明支持该方向的源（如英→中词典）不进链
+#[cfg_attr(not(test), allow(dead_code))]
 fn capable_order(cfg: &AppConfig, to: &str) -> Vec<String> {
     build_order(cfg)
         .into_iter()
@@ -36,8 +69,8 @@ async fn try_translate(
     src.translate(text, to, cfg).await
 }
 
-/// 明显属于整句/长段时跳过有道词典直奔句子源（DeepL/必应）：
-/// 1–3 个英文单词及常见短语（如 "look forward to"）仍走有道词典拿完整音标与释义；
+/// 明显属于整句/长段时跳过单词词典直奔句子源（DeepL/必应）：
+/// 1–3 个英文单词及常见短语（如 "look forward to"）仍走单词词典拿完整音标与释义；
 /// 4 词及以上、含句末/分句标点、换行、超长文本或 3 字以上中文直接跳过，避免白等一次网络 RTT
 pub(crate) fn should_skip_youdao_dict(text: &str) -> bool {
     let s = text.trim();
@@ -64,17 +97,85 @@ pub(crate) const SOURCE_TIMEOUT: std::time::Duration = std::time::Duration::from
 
 pub async fn translate_text(cfg: &AppConfig, text: &str, to: &str) -> Result<WordInfo, String> {
     let to = if to == "en" { "en" } else { "zh" };
-    let mut order = capable_order(cfg, to);
-    if should_skip_youdao_dict(text) && order.len() > 1 {
-        order.retain(|s| s != "youdao");
-    }
-    if order.is_empty() {
-        return Err("没有可用的翻译源：内置源已关闭且未勾选（或未配密钥的）额外源".into());
-    }
     let mut errors: Vec<String> = Vec::new();
+
+    // 1. 英文单词/短语（英→中）：先查本地离线 MDX，再查配置的在线/离线缓存词典
+    if to == "zh" && !should_skip_youdao_dict(text) {
+        for dict in cfg
+            .mdx_dicts
+            .iter()
+            .filter(|d| d.enabled && !d.path.trim().is_empty())
+        {
+            let path = dict.path.clone();
+            let query = text.to_string();
+            let res = tokio::task::spawn_blocking(move || mdx::lookup_mdx(&path, &query)).await;
+            match res {
+                Ok(Ok(Some(hit))) => {
+                    return Ok(WordInfo {
+                        word: hit.matched_word,
+                        source: "mdx".into(),
+                        source_label: Some(dict.name.clone()),
+                        senses: vec![hit.plain_text],
+                        html: Some(hit.html),
+                        ..Default::default()
+                    });
+                }
+                Ok(Ok(None)) => {}
+                Ok(Err(e)) => errors.push(format!("[{}] {e}", dict.name)),
+                Err(e) => errors.push(format!("[{}] 本地查词异常: {e}", dict.name)),
+            }
+        }
+
+        for ds in effective_dict_sources(cfg) {
+            let mode = normalize_dict_mode(&ds.mode);
+            if mode == "off" {
+                continue;
+            }
+            let label = dict_base_label(&ds.id);
+            if mode == "offline_first" || mode == "offline_only" {
+                if let Some(mut cached) = dict_cache::get(&ds.id, text) {
+                    cached.source_label = Some(format!("{label} · 离线缓存"));
+                    return Ok(cached);
+                }
+                if mode == "offline_only" {
+                    errors.push(format!("[{label}] 本地离线缓存未命中"));
+                    continue;
+                }
+            }
+
+            let Some(src_impl) = find_source(&ds.id) else {
+                continue;
+            };
+            if !src_impl.supports("auto", to) {
+                continue;
+            }
+
+            let attempt = tokio::time::timeout(SOURCE_TIMEOUT, try_translate(&ds.id, text, cfg, to));
+            match attempt.await {
+                Ok(Ok(mut result)) => {
+                    if result.source_label.is_none() {
+                        result.source_label = Some(label.into());
+                    }
+                    dict_cache::put(&ds.id, text, &result);
+                    return Ok(result);
+                }
+                Ok(Err(e)) => errors.push(format!("[{label}] {e}")),
+                Err(_) => {
+                    errors.push(format!("[{label}] 请求超时（{:#?}，已跳过）", SOURCE_TIMEOUT));
+                }
+            }
+        }
+    }
+
+    // 2. 句子翻译源（及单词词典全未命中时的兜底）：DeepL → 必应
+    let order: Vec<String> = sentence_order(cfg)
+        .into_iter()
+        .filter(|s| find_source(s).is_some_and(|src| src.supports("auto", to)))
+        .collect();
+    if order.is_empty() && errors.is_empty() {
+        return Err("没有可用的翻译源：内置源已关闭且未勾选额外源".into());
+    }
     for src in order {
-        // 每源独立异步超时：底层任务偶发停止被 poll 时请求级超时不会触发，
-        // 用 tokio 计时器强制断开，保证永远能降级到下一个源
         let attempt = tokio::time::timeout(SOURCE_TIMEOUT, try_translate(&src, text, cfg, to));
         match attempt.await {
             Ok(Ok(result)) => return Ok(result),
@@ -91,38 +192,58 @@ pub async fn translate_text(cfg: &AppConfig, text: &str, to: &str) -> Result<Wor
 
 #[cfg(test)]
 mod tests {
-    use crate::translate::AppConfig;
+    use crate::translate::{AppConfig, DictSourceConfig, MdxDictConfig};
 
     use super::*;
 
     #[test]
-    fn youdao_is_always_first() {
-        // 默认（未勾 DeepL）：有道 → 必应
+    fn dict_sources_precede_sentence_sources() {
+        // 默认：有道 → 剑桥 → 欧路 → 必应
         let cfg = AppConfig::default();
-        assert_eq!(build_order(&cfg), vec!["youdao", "bing"]);
+        assert_eq!(
+            build_order(&cfg),
+            vec!["youdao", "cambridge", "eudic", "bing"]
+        );
         // 勾了 DeepL：DeepL 排在必应前，必应仍在链尾
         let mut cfg = AppConfig::default();
         cfg.sources = vec!["deepl".into()];
-        assert_eq!(build_order(&cfg), vec!["youdao", "deepl", "bing"]);
-        // 只勾必应：必应只进一次
-        let mut cfg = AppConfig::default();
-        cfg.sources = vec!["bing".into()];
-        assert_eq!(build_order(&cfg), vec!["youdao", "bing"]);
-        // 主源为空（异常配置）：只剩必应兜底
-        let mut cfg = AppConfig::default();
-        cfg.sources.clear();
-        assert_eq!(build_order(&cfg), vec!["youdao", "bing"]);
+        assert_eq!(
+            build_order(&cfg),
+            vec!["youdao", "cambridge", "eudic", "deepl", "bing"]
+        );
+        // 关闭欧路、调高剑桥优先级：顺序立即跟随
+        cfg.dict_sources = vec![
+            DictSourceConfig {
+                id: "cambridge".into(),
+                mode: "offline_first".into(),
+            },
+            DictSourceConfig {
+                id: "youdao".into(),
+                mode: "online_only".into(),
+            },
+            DictSourceConfig {
+                id: "eudic".into(),
+                mode: "off".into(),
+            },
+        ];
+        assert_eq!(
+            build_order(&cfg),
+            vec!["cambridge", "youdao", "deepl", "bing"]
+        );
     }
 
     #[test]
     fn capable_order_filters_by_supports_and_ready() {
         let mut cfg = AppConfig::default();
-        // 默认（未勾 DeepL）：译为英文时有道（仅英→中）被 supports 过滤，链里只剩必应
+        // 默认（未勾 DeepL）：译为英文时所有英→中词典被 supports 过滤，链里只剩必应
         assert_eq!(capable_order(&cfg, "en"), vec!["bing"]);
-        // 勾了 DeepL：DeepL 顶到最前，必应兜底；译为中文时有道仍在链首
+        // 勾了 DeepL：DeepL 顶到最前，必应兜底；译为中文时词典仍在链首
         cfg.sources = vec!["deepl".into()];
         assert_eq!(capable_order(&cfg, "en"), vec!["deepl", "bing"]);
-        assert_eq!(capable_order(&cfg, "zh"), vec!["youdao", "deepl", "bing"]);
+        assert_eq!(
+            capable_order(&cfg, "zh"),
+            vec!["youdao", "cambridge", "eudic", "deepl", "bing"]
+        );
     }
 
     #[test]
@@ -135,11 +256,44 @@ mod tests {
         assert!(should_skip_youdao_dict("今天天气很好"));
     }
 
+    #[tokio::test]
+    async fn local_mdx_dict_hits_before_online_sources() {
+        use mdictlib::MdxBuilder;
+
+        let dir = std::env::temp_dir().join(format!("wp-pipeline-mdx-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("oxford-mini.mdx");
+        let mut builder = MdxBuilder::new();
+        builder.header_attribute("Title", "Oxford Test").unwrap();
+        builder
+            .add_entry("serendipity", "<div class=\"def\">意外发现珍奇事物的本领</div>")
+            .unwrap();
+        builder.finish(std::fs::File::create(&path).unwrap()).unwrap();
+
+        let mut cfg = AppConfig::default();
+        cfg.mdx_dicts = vec![MdxDictConfig {
+            id: "mdx-1".into(),
+            name: "我的牛津离线".into(),
+            path: path.to_string_lossy().to_string(),
+            enabled: true,
+        }];
+
+        let info = translate_text(&cfg, "serendipity", "zh")
+            .await
+            .expect("本地 MDX 应离线命中");
+        assert_eq!(info.source, "mdx");
+        assert_eq!(info.source_label.as_deref(), Some("我的牛津离线"));
+        assert!(info.html.as_deref().unwrap_or("").contains("意外发现"));
+        assert!(info.senses[0].contains("意外发现"));
+
+        mdx::evict_unused(&[]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     // 真网络请求：默认忽略，跑法 cargo test -- --ignored
     #[tokio::test]
     #[ignore]
     async fn chinese_input_translates_to_english_via_bing() {
-        // 中→英只能走必应（有道/DeepL 中文目标方向不可用）
         let cfg = AppConfig::default();
         let info = translate_text(&cfg, "今天天气很好", "en")
             .await
@@ -153,7 +307,6 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn default_strategy_falls_back_to_bing() {
-        // 默认（未勾 DeepL）：整句走 有道→必应，最终应拿到必应的译文
         let cfg = AppConfig::default();
         let info = translate_text(&cfg, "The rain in Spain falls mainly on the plain", "zh")
             .await

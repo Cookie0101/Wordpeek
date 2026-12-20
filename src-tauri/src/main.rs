@@ -118,6 +118,11 @@ fn main() {
 
             // 启动时加载翻译配置（有默认值，配置文件不存在也能跑）
             let handle = app.handle().clone();
+            let config_dir = app
+                .path()
+                .app_config_dir()
+                .unwrap_or_else(|_| std::env::temp_dir());
+            translate::dict_cache::init_cache_dir(config_dir.clone());
             app.manage(parking_lot::Mutex::new(translate::load_config(&handle)));
 
             // 恢复用户拖过的弹窗宽度（高度由前端自适应，不持久化）
@@ -248,6 +253,11 @@ fn main() {
             translate::translate,
             translate::get_config,
             translate::save_sources,
+            translate::pick_mdx_file,
+            translate::save_mdx_dicts,
+            translate::save_dict_sources,
+            translate::get_dict_cache_stats,
+            translate::clear_dict_cache,
             translate::save_settings,
             translate::save_popup_width,
             translate::save_settings_section,

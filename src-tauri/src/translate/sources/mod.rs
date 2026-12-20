@@ -217,6 +217,8 @@ pub(crate) trait TranslateSource: Sync {
 /// ID 放元组而非 trait 关联常量：关联常量无法经 trait 对象访问
 static SOURCES: &[(&str, &dyn TranslateSource)] = &[
     ("youdao", &youdao_dict::YoudaoDict),
+    ("cambridge", &cambridge::CambridgeDict),
+    ("eudic", &eudic::EudicDict),
     ("bing", &bing::Bing),
     ("deepl", &deepl::Deepl),
 ];
@@ -227,7 +229,9 @@ pub(crate) fn find_source(id: &str) -> Option<&'static dyn TranslateSource> {
 }
 
 pub(crate) mod bing;
+pub(crate) mod cambridge;
 pub(crate) mod deepl;
+pub(crate) mod eudic;
 pub(crate) mod youdao_dict;
 
 #[cfg(test)]
@@ -236,7 +240,7 @@ mod tests {
 
     #[test]
     fn registry_contains_all_declared_sources() {
-        for id in ["youdao", "bing", "deepl"] {
+        for id in ["youdao", "cambridge", "eudic", "bing", "deepl"] {
             assert!(find_source(id).is_some(), "注册表缺源: {id}");
         }
         assert!(find_source("nope").is_none());

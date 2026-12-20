@@ -119,12 +119,14 @@ async fn translate_youdao(text: &str) -> Result<WordInfo, String> {
             .unwrap_or(text)
             .to_string(),
         source: "youdao".into(),
+        source_label: Some("有道词典".into()),
         usphone: w["usphone"].as_str().map(str::to_string),
         ukphone: w["ukphone"].as_str().map(str::to_string),
         senses,
         word_forms,
         synos,
         exam_types,
+        ..Default::default()
     })
 }
 
