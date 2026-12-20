@@ -135,6 +135,12 @@ fn query_candidates(q: &str) -> Vec<String> {
         }
     };
     push(q.to_string());
+    // 仅去掉单个句末句号（如划词时多带了句尾 '.' -> "hello."），保留 "U.S.A." / "e.g." 等内部含点缩写
+    if let Some(stripped) = q.strip_suffix('.') {
+        if !stripped.contains('.') && !stripped.is_empty() {
+            push(stripped.to_string());
+        }
+    }
     let lower = q.to_lowercase();
     push(lower.clone());
     if let Some(first) = lower.chars().next() {

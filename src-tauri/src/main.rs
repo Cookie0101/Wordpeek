@@ -275,6 +275,13 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|app_handle, event| {
+            // 应用退出时同步刷出待落盘的词典缓存，避免防抖窗口内退出丢失刚查过的词
+            if matches!(
+                event,
+                tauri::RunEvent::Exit | tauri::RunEvent::ExitRequested { .. }
+            ) {
+                translate::dict_cache::flush_all();
+            }
             // 系统深浅色切换的原生信号在这里最可靠：Windows 的 WebView2 会翻转
             // prefers-color-scheme 状态但不向页面派发 change 回调。统一广播解析
             // 值，各窗口前端按自己的设置（system 档才跟随）落地 DOM 主题

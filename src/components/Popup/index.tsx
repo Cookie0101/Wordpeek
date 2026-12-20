@@ -20,6 +20,14 @@ import { useAutoFitWindow } from "../../hooks/useAutoFitWindow";
 import { focusCard, useCardDismiss } from "../../hooks/useCardDismiss";
 import { isSentenceText } from "../../lib/text";
 import { isDictSource, sourceLabel } from "../../lib/sourceLabels";
+import {
+  beginCycle,
+  beginRequest,
+  createPopupGuard,
+  invalidateAll,
+  isCycleCurrent,
+  isRequestCurrent,
+} from "../../lib/popupLifecycle";
 
 /** 截图卡固定宽度（逻辑像素）：与输入翻译窗口同宽，原文框才装得下 */
 const SHOT_CARD_WIDTH = 560;
@@ -37,8 +45,10 @@ export default function Popup() {
   const [word, setWord] = useState("");
   // 最近一次实际查词的词：改词框只在真正变化后才重查，避免回车+失焦查两次
   const lastLooked = useRef("");
-  // 查词序号：丢弃晚到的旧请求结果，避免快速连查时结果错乱
-  const seqRef = useRef(0);
+  // 统一弹窗生命周期与异步请求守卫：划词、截图、关窗共享同一代次令牌，
+  // 杜绝截图 A 晚到译文覆盖截图 B、划词/截图交替错位及关窗后残留任务重新弹出
+  const guardRef = useRef(createPopupGuard());
+  const inShotModeRef = useRef(false);
   const [info, setInfo] = useState<WordInfo | null>(null);
   // 主翻译在途：期间保留上一份内容不卸载，只盖一层遮罩，结果到达后一次性替换（卡片只跳一次）
   const [busy, setBusy] = useState(false);
@@ -83,19 +93,19 @@ export default function Popup() {
   const retranslate = (text: string, to: string = shotTo) => {
     if (!text.trim()) return;
     setShotResult((r) => (r ? { ...r, error: null } : r)); // 旧译文留着给遮罩垫高
-    const seq = ++seqRef.current; // 连点方向时，慢的旧请求不能覆盖新结果
+    const req = beginRequest(guardRef.current); // 连点方向或新截图到达时，慢的旧请求不能覆盖新结果
     setBusy(true);
     invoke<WordInfo>("translate", { text, to })
       .then((info) => {
-        if (seqRef.current !== seq) return;
+        if (!isRequestCurrent(guardRef.current, req)) return;
         setShotResult((r) => (r ? { ...r, info, error: null } : r));
       })
       .catch((e) => {
-        if (seqRef.current !== seq) return;
+        if (!isRequestCurrent(guardRef.current, req)) return;
         setShotResult((r) => (r ? { ...r, info: null, error: String(e) } : r));
       })
       .finally(() => {
-        if (seqRef.current === seq) setBusy(false);
+        if (isRequestCurrent(guardRef.current, req)) setBusy(false);
       });
   };
 
@@ -110,9 +120,7 @@ export default function Popup() {
     let unlistenShot: (() => void) | undefined;
     let unlistenResized: (() => void) | undefined;
     let widthTimer: number | undefined;
-    let selSeq = 0; // selection 处理器序号（见 sel 回调内注释）
     // 截图模式：卡片固定 560 宽且屏幕居中；退出后回到用户拖出来的宽度（不把 560 写进配置）
-    let inShotMode = false;
     let selWidth = 0;
 
     // 异步订阅竞态防护：StrictMode 会 挂载→清理→再挂载，listen 的 Promise
@@ -147,20 +155,22 @@ export default function Popup() {
 
       // x/y 已在 Rust 端钳制到光标所在屏幕内
       const sel = await listen<Selection>("selection", async (e) => {
-        // 连续两次划词：旧处理器（跨屏 DPI 轮询最长等 500ms）醒来后
-        // 不得把窗口挪回旧位置/覆盖新处理器已 show 的窗口
-        const mySel = ++selSeq;
-        const stale = () => mySel !== selSeq;
+        // 统一生命周期代次：新划词、新截图或关窗都会立即让旧的定位/显示任务失效
+        const myCycle = beginCycle(guardRef.current);
+        const stale = () => !isCycleCurrent(guardRef.current, myCycle);
         const { text, x, y } = e.payload;
         setShotResult(null); // 新的划词到达，退出截图模式
-        inShotMode = false;
+        inShotModeRef.current = false;
         // 翻译请求先发出（不等定位），与下面的 setPosition/DPI 等待并行跑
         const lookupDone = lookup(text.trim());
         await applyWidth(selWidth);
+        if (stale()) return;
         // 跨屏 setPosition 触发 WM_DPICHANGED，tao 异步按「保持逻辑尺寸」重设窗口会覆盖
         // refit 的尺寸；scale 变了就等窗口尺寸稳定再 show+refit
         const sf0 = await win.scaleFactor();
+        if (stale()) return;
         await win.setPosition(new PhysicalPosition(x, y));
+        if (stale()) return;
         if ((await win.scaleFactor()) !== sf0) {
           let prev = await win.outerSize();
           for (let i = 0; i < 25; i++) {
@@ -180,8 +190,10 @@ export default function Popup() {
         }
         // 隐藏态先把高度量定，show 出来就是最终尺寸
         await refit();
+        if (stale()) return;
         markShown(); // 记录 show 时刻 + 启动收起轮询（不依赖 blur 送达）
         await win.show();
+        if (stale()) return;
         await win.setFocus();
         // macOS Accessory 应用 makeKey 偶发不生效：焦点没立起来 blur 通道就整个
         // 失灵，卡片失去「点外面收起」的触发器，多试几次把焦点立起来
@@ -193,11 +205,16 @@ export default function Popup() {
       // 截图结果回来时主窗口多半隐藏着：先定位到鼠标旁再 show+focus；
       // 用真实窗口尺寸（outerSize，物理像素）锚制，避免估算偏差导致漂移
       const shot = await listen<ShotResult>("screenshot-result", async (e) => {
+        // beginCycle 同步推进 lifecycle 与 request 代次，立刻作废上一张截图的在途重译与旧划词定位
+        const myCycle = beginCycle(guardRef.current);
+        const stale = () => !isCycleCurrent(guardRef.current, myCycle);
+        setBusy(false);
+        setError("");
         setShotResult(e.payload);
         setDraft(e.payload.text ?? ""); // 新一轮结果重置编辑副本
         setShotTo("auto"); // 新一轮回到自动检测，不沿用上轮手动方向
         const { virtual, work } = e.payload;
-        inShotMode = true;
+        inShotModeRef.current = true;
         // 居中基准取光标所在屏的工作区（排除任务栏），拿不到则退回虚拟屏
         const bx = work.width > 0 ? work.x : virtual.x;
         const by = work.height > 0 ? work.y : virtual.y;
@@ -206,6 +223,7 @@ export default function Popup() {
         // 按当前外框尺寸算居中坐标；宽度/高度变化后再调一次就是同屏内的微调
         const centerAt = async () => {
           const size = await win.outerSize();
+          if (stale()) return;
           await win.setPosition(
             new PhysicalPosition(
               Math.round(bx + (bw - size.width) / 2),
@@ -216,23 +234,30 @@ export default function Popup() {
         try {
           // 整个定位过程都在隐藏态完成：任何中间态都不该露脸（mouse 只用于挑屏，落点直接算居中）
           await win.hide();
+          if (stale()) return;
           // 先落到截图所在屏（跳屏时 Windows 按该屏缩放重新解释窗口）→ 撑到 560 宽 → 隐藏态量定高度
           await centerAt();
+          if (stale()) return;
           await applyWidth(SHOT_CARD_WIDTH);
+          if (stale()) return;
           await new Promise((r) => setTimeout(r, 0));
+          if (stale()) return;
           await refit();
+          if (stale()) return;
           // 高度变了，同一屏内再纠一次居中
           await centerAt();
         } catch (err) {
           // 定位失败（权限/取尺寸异常）也要把卡片弹出来，沿用上次位置
           console.error("定位截图卡片失败", err);
         }
+        if (stale()) return;
         markShown(); // 记录 show 时刻 + 启动收起轮询（不依赖 blur 送达）
         await win.show();
+        if (stale()) return;
         await win.setFocus();
         // 和选词路径同样的问题：没 await show 就 setFocus，焦点常立不起来，
         // 只能退化成「先点内部再点外部」才收得掉
-        await focusCard();
+        if (!stale()) await focusCard();
       });
       if (disposed) shot();
       else unlistenShot = shot;
@@ -240,7 +265,7 @@ export default function Popup() {
       // 用户拖宽弹窗后防抖落盘；高度动画引发的等宽 resize 被「与上次已存宽度比较」过滤，不频繁写盘
       let savedWidth = 0;
       const resized = await win.onResized(async (e) => {
-        if (inShotMode) return; // 截图卡宽度固定 560，不写进 popup_width
+        if (inShotModeRef.current) return; // 截图卡宽度固定 560，不写进 popup_width
         const s = await win.scaleFactor();
         const w = e.payload.width / s;
         selWidth = w;
@@ -269,8 +294,9 @@ export default function Popup() {
   // 收起动作：清空会话状态。收起「判定」已抽进 useCardDismiss（300ms 轮询谓词，
   // 纯函数在 lib/cardDismiss.ts），这里只负责执行
   const hideAndReset = useCallback(() => {
+    invalidateAll(guardRef.current);
+    inShotModeRef.current = false;
     win.hide();
-    seqRef.current++;
     lastLooked.current = "";
     setWord("");
     setInfo(null);
@@ -301,23 +327,23 @@ export default function Popup() {
     };
   }, [hideAndReset]);
 
-  // 点击同义词/词形变化：弹窗内继续查词不重新定位；seq 计数丢弃慢的旧请求
+  // 点击同义词/词形变化：弹窗内继续查词不重新定位；request 代次丢弃慢的旧请求
   const lookup = async (w: string) => {
     lastLooked.current = w;
     setWord(w);
     setError("");
-    const seq = ++seqRef.current;
+    const req = beginRequest(guardRef.current);
     setBusy(true);
     try {
       const res = await invoke<WordInfo>("translate", { text: w });
-      if (seqRef.current !== seq) return; // 已有更新的查询，丢弃过期结果
+      if (!isRequestCurrent(guardRef.current, req)) return; // 已有更新的查询，丢弃过期结果
       setInfo(res);
     } catch (err) {
-      if (seqRef.current !== seq) return;
+      if (!isRequestCurrent(guardRef.current, req)) return;
       setInfo(null); // 失败要清掉旧内容，别让上一词的结果配着报错一起显示
       setError(String(err));
     } finally {
-      if (seqRef.current === seq) setBusy(false);
+      if (isRequestCurrent(guardRef.current, req)) setBusy(false);
     }
   };
 

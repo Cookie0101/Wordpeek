@@ -3,7 +3,11 @@
 //! - 整句/长段/中→英：直接走句子主源（DeepL 可选 + 必应兜底），避免单词词典无效等待。
 //! 能力过滤（supports）与就绪过滤（ready）统一在这里落地，源内不再散落方向判断。
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+use parking_lot::Mutex;
 
 use crate::translate::{
     AppConfig, DictSourceConfig, WordInfo, default_dict_sources, dict_cache, mdx,
@@ -132,6 +136,28 @@ pub(crate) fn should_skip_youdao_dict(text: &str) -> bool {
     s.split_whitespace().count() >= 4
 }
 
+/// 本地离线 `.mdx` 词典前置过滤（<1ms 纯本地查询）：
+/// 放行含句点的缩写（如 `U.S.A.`、`e.g.`、`Ph.D.`）、多词固定搭配（如 `as a matter of fact`、`take something for granted`）
+/// 以及含符号的专业术语（如 `C++`、`TCP/IP`），仅跳过明显的多行或超长整句/段落。
+pub(crate) fn should_try_local_mdx(text: &str) -> bool {
+    let s = text.trim();
+    if s.is_empty() || s.contains('\n') || s.chars().count() > 80 {
+        return false;
+    }
+    let words = s.split_whitespace().count();
+    if words > 8 {
+        return false;
+    }
+    // 5 词以上且带句末标点或分句标点基本为整句，跳过以免误触发词典
+    if words >= 5
+        && s.chars()
+            .any(|c| matches!(c, ',' | ';' | '!' | '?' | '。' | '，' | '；' | '！' | '？'))
+    {
+        return false;
+    }
+    true
+}
+
 /// 是否适合查英文在线词典（有道/剑桥/欧路）：
 /// 必须属于短词/短语、含至少一个 ASCII 英文字母、且不含中日韩文字（避免日文/韩文/纯数字白跑 3 个英文词典请求）
 pub(crate) fn is_english_dict_candidate(text: &str) -> bool {
@@ -147,15 +173,86 @@ pub(crate) fn is_english_dict_candidate(text: &str) -> bool {
     });
     has_latin && !has_cjk_or_kana_or_hangul
 }
-/// 翻译核心：按顺序逐源尝试，首个成功即返回、全失败才报错；to: "zh" | "en"。
-pub(crate) const SOURCE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// 翻译超时与熔断参数：
+/// - 单本在线词典 6s、单个句子源 12s，整条管线总预算 20s，杜绝多源连续故障累计卡 75 秒；
+/// - 某源发生超时或连续 2 次网络/限流/5xx 故障后进入 60s 冷却（正常“词典未收录”不计入故障）。
+pub(crate) const DICT_SOURCE_TIMEOUT: Duration = Duration::from_secs(6);
+pub(crate) const SENTENCE_SOURCE_TIMEOUT: Duration = Duration::from_secs(12);
+pub(crate) const TOTAL_BUDGET: Duration = Duration::from_secs(20);
+const MIN_ATTEMPT_BUDGET: Duration = Duration::from_millis(400);
+const COOLDOWN_DURATION: Duration = Duration::from_secs(60);
+
+#[derive(Default, Clone, Debug)]
+struct SourceHealth {
+    consecutive_failures: u32,
+    cooldown_until: Option<Instant>,
+}
+
+static SOURCE_HEALTH: OnceLock<Mutex<HashMap<String, SourceHealth>>> = OnceLock::new();
+
+fn health_map() -> &'static Mutex<HashMap<String, SourceHealth>> {
+    SOURCE_HEALTH.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// 判断错误是否属于“服务不可用/限流/网络异常”（应计入熔断），
+/// 区分于正常的“词典未收录该词条”（不应触发冷却）
+pub(crate) fn is_availability_error(err: &str) -> bool {
+    let lower = err.to_ascii_lowercase();
+    err.contains("请求失败")
+        || err.contains("读取响应失败")
+        || err.contains("请求超时")
+        || err.contains("频繁")
+        || err.contains("curl 启动失败")
+        || lower.contains("http 429")
+        || lower.contains("http 500")
+        || lower.contains("http 502")
+        || lower.contains("http 503")
+        || lower.contains("http 504")
+        || lower.contains("timeout")
+        || lower.contains("timed out")
+}
+
+fn is_in_cooldown(key: &str, now: Instant) -> bool {
+    health_map()
+        .lock()
+        .get(key)
+        .and_then(|h| h.cooldown_until)
+        .is_some_and(|until| now < until)
+}
+
+fn record_success(key: &str) {
+    health_map().lock().remove(key);
+}
+
+fn record_failure(key: &str, is_timeout: bool, err: &str, now: Instant) {
+    if !is_timeout && !is_availability_error(err) {
+        return;
+    }
+    let mut map = health_map().lock();
+    let entry = map.entry(key.to_string()).or_default();
+    entry.consecutive_failures = entry.consecutive_failures.saturating_add(1);
+    if is_timeout || entry.consecutive_failures >= 2 {
+        entry.cooldown_until = Some(now + COOLDOWN_DURATION);
+    }
+}
+
+fn remaining_timeout(deadline: Instant, cap: Duration) -> Option<Duration> {
+    let rem = deadline.saturating_duration_since(Instant::now());
+    if rem < MIN_ATTEMPT_BUDGET {
+        None
+    } else {
+        Some(rem.min(cap))
+    }
+}
 
 pub async fn translate_text(cfg: &AppConfig, text: &str, to: &str) -> Result<WordInfo, String> {
     let to = if to == "en" { "en" } else { "zh" };
+    let deadline = Instant::now() + TOTAL_BUDGET;
     let mut errors: Vec<String> = Vec::new();
 
-    // 1. 短词/短语（译向中文）：先查本地离线 MDX（<1ms，兼容英汉/日汉等自定义词典）
-    if to == "zh" && !should_skip_youdao_dict(text) {
+    // 1. 本地离线 MDX 词典（<1ms）：独立宽松过滤，支持 U.S.A. / 4+ 词搭配 / 专业术语与自定义双向词典
+    if !cfg.mdx_dicts.is_empty() && should_try_local_mdx(text) {
         for dict in cfg
             .mdx_dicts
             .iter()
@@ -180,52 +277,67 @@ pub async fn translate_text(cfg: &AppConfig, text: &str, to: &str) -> Result<Wor
                 Err(e) => errors.push(format!("[{}] 本地查词异常: {e}", dict.name)),
             }
         }
+    }
 
-        // 内置英→中词典（有道/剑桥/欧路）仅对英文单词/短语触发，日/韩文与纯数字直接跳过
-        if is_english_dict_candidate(text) {
-            for ds in effective_dict_sources(cfg) {
-                let mode = normalize_dict_mode(&ds.mode);
-                if mode == "off" {
+    // 2. 内置英→中单词词典（有道/剑桥/欧路）：离线缓存优先 + 总超时预算 + 故障源冷却
+    if to == "zh" && is_english_dict_candidate(text) {
+        for ds in effective_dict_sources(cfg) {
+            let mode = normalize_dict_mode(&ds.mode);
+            if mode == "off" {
+                continue;
+            }
+            let label = dict_base_label(&ds.id);
+            if mode == "offline_first" || mode == "offline_only" {
+                let allow_lower_fallback = mode == "offline_only";
+                if let Some(mut cached) = dict_cache::get(&ds.id, text, allow_lower_fallback) {
+                    cached.source_label = Some(format!("{label} · 离线缓存"));
+                    return Ok(cached);
+                }
+                if mode == "offline_only" {
+                    errors.push(format!("[{label}] 本地离线缓存未命中"));
                     continue;
                 }
-                let label = dict_base_label(&ds.id);
-                if mode == "offline_first" || mode == "offline_only" {
-                    if let Some(mut cached) = dict_cache::get(&ds.id, text) {
-                        cached.source_label = Some(format!("{label} · 离线缓存"));
-                        return Ok(cached);
-                    }
-                    if mode == "offline_only" {
-                        errors.push(format!("[{label}] 本地离线缓存未命中"));
-                        continue;
-                    }
-                }
+            }
 
-                let Some(src_impl) = find_source(&ds.id) else {
-                    continue;
-                };
-                if !src_impl.supports("auto", to) {
-                    continue;
-                }
+            let Some(src_impl) = find_source(&ds.id) else {
+                continue;
+            };
+            if !src_impl.supports("auto", to) {
+                continue;
+            }
 
-                let attempt = tokio::time::timeout(SOURCE_TIMEOUT, try_translate(&ds.id, text, cfg, to));
-                match attempt.await {
-                    Ok(Ok(mut result)) => {
-                        if result.source_label.is_none() {
-                            result.source_label = Some(label.into());
-                        }
-                        dict_cache::put(&ds.id, text, &result);
-                        return Ok(result);
+            if is_in_cooldown(&ds.id, Instant::now()) {
+                errors.push(format!("[{label}] 近期异常，已临时跳过"));
+                continue;
+            }
+            let Some(timeout) = remaining_timeout(deadline, DICT_SOURCE_TIMEOUT) else {
+                errors.push("翻译总耗时已达上限，请检查网络或代理".into());
+                return Err(errors.join("；"));
+            };
+
+            let attempt = tokio::time::timeout(timeout, try_translate(&ds.id, text, cfg, to));
+            match attempt.await {
+                Ok(Ok(mut result)) => {
+                    record_success(&ds.id);
+                    if result.source_label.is_none() {
+                        result.source_label = Some(label.into());
                     }
-                    Ok(Err(e)) => errors.push(format!("[{label}] {e}")),
-                    Err(_) => {
-                        errors.push(format!("[{label}] 请求超时（{:#?}，已跳过）", SOURCE_TIMEOUT));
-                    }
+                    dict_cache::put(&ds.id, text, &result);
+                    return Ok(result);
+                }
+                Ok(Err(e)) => {
+                    record_failure(&ds.id, false, &e, Instant::now());
+                    errors.push(format!("[{label}] {e}"));
+                }
+                Err(_) => {
+                    record_failure(&ds.id, true, "请求超时", Instant::now());
+                    errors.push(format!("[{label}] 请求超时（{:.0}s，已跳过）", timeout.as_secs_f32()));
                 }
             }
         }
     }
 
-    // 2. 句子翻译源（及单词词典全未命中时的兜底）：按优先级依次尝试自定义 DeepL / 小牛 / DeepL 免费 → 必应
+    // 3. 句子翻译源（及单词词典全未命中时的兜底）：按优先级依次尝试自定义 DeepL / 小牛 / DeepL 免费 → 必应
     let order: Vec<String> = sentence_order(cfg)
         .into_iter()
         .filter(|s| {
@@ -236,13 +348,34 @@ pub async fn translate_text(cfg: &AppConfig, text: &str, to: &str) -> Result<Wor
     if order.is_empty() && errors.is_empty() {
         return Err("没有可用的翻译源：内置源已关闭且未勾选额外源".into());
     }
-    for src in order {
+    let total_sentence = order.len();
+    for (idx, src) in order.into_iter().enumerate() {
+        let is_last = idx + 1 == total_sentence;
+        // 故障源在冷却期直接跳过；但链尾最后兜底源（必应）始终给一次机会
+        if !is_last && is_in_cooldown(&src, Instant::now()) {
+            let disp = if let Some(cid) = src.strip_prefix("custom:") {
+                cfg.custom_deepls
+                    .iter()
+                    .find(|c| c.id == cid)
+                    .map(|c| c.name.as_str())
+                    .unwrap_or("自建 DeepL")
+            } else {
+                src.as_str()
+            };
+            errors.push(format!("[{disp}] 近期异常，已临时跳过"));
+            continue;
+        }
+        let Some(timeout) = remaining_timeout(deadline, SENTENCE_SOURCE_TIMEOUT) else {
+            errors.push("翻译总耗时已达上限，请检查网络或代理".into());
+            break;
+        };
+
         if let Some(cid) = src.strip_prefix("custom:") {
             let Some(item) = cfg.custom_deepls.iter().find(|c| c.id == cid) else {
                 continue;
             };
             let attempt = tokio::time::timeout(
-                SOURCE_TIMEOUT,
+                timeout,
                 custom_deepl::translate_with_endpoint(
                     text,
                     to,
@@ -252,23 +385,38 @@ pub async fn translate_text(cfg: &AppConfig, text: &str, to: &str) -> Result<Wor
                 ),
             );
             match attempt.await {
-                Ok(Ok(result)) => return Ok(result),
-                Ok(Err(e)) => errors.push(format!("[{}] {e}", item.name)),
-                Err(_) => errors.push(format!(
-                    "[{}] 请求超时（{:#?}，已跳过）",
-                    item.name, SOURCE_TIMEOUT
-                )),
+                Ok(Ok(result)) => {
+                    record_success(&src);
+                    return Ok(result);
+                }
+                Ok(Err(e)) => {
+                    record_failure(&src, false, &e, Instant::now());
+                    errors.push(format!("[{}] {e}", item.name));
+                }
+                Err(_) => {
+                    record_failure(&src, true, "请求超时", Instant::now());
+                    errors.push(format!(
+                        "[{}] 请求超时（{:.0}s，已跳过）",
+                        item.name,
+                        timeout.as_secs_f32()
+                    ));
+                }
             }
             continue;
         }
-        let attempt = tokio::time::timeout(SOURCE_TIMEOUT, try_translate(&src, text, cfg, to));
+        let attempt = tokio::time::timeout(timeout, try_translate(&src, text, cfg, to));
         match attempt.await {
-            Ok(Ok(result)) => return Ok(result),
+            Ok(Ok(result)) => {
+                record_success(&src);
+                return Ok(result);
+            }
             Ok(Err(e)) => {
+                record_failure(&src, false, &e, Instant::now());
                 errors.push(format!("[{src}] {e}"));
             }
             Err(_) => {
-                errors.push(format!("[{src}] 请求超时（{:#?}，已跳过）", SOURCE_TIMEOUT));
+                record_failure(&src, true, "请求超时", Instant::now());
+                errors.push(format!("[{src}] 请求超时（{:.0}s，已跳过）", timeout.as_secs_f32()));
             }
         }
     }
@@ -405,6 +553,12 @@ mod tests {
         builder
             .add_entry("serendipity", "<div class=\"def\">意外发现珍奇事物的本领</div>")
             .unwrap();
+        builder
+            .add_entry("U.S.A.", "<div class=\"def\">美利坚合众国</div>")
+            .unwrap();
+        builder
+            .add_entry("as a matter of fact", "<div class=\"def\">事实上；其实</div>")
+            .unwrap();
         builder.finish(std::fs::File::create(&path).unwrap()).unwrap();
 
         let mut cfg = AppConfig::default();
@@ -423,8 +577,49 @@ mod tests {
         assert!(info.html.as_deref().unwrap_or("").contains("意外发现"));
         assert!(info.senses[0].contains("意外发现"));
 
+        // 含句点缩写与 5 词固定搭配也能命中本地 MDX（不被在线词典的严格短词规则拦掉）
+        let usa = translate_text(&cfg, "U.S.A.", "zh")
+            .await
+            .expect("U.S.A. 应命中本地 MDX");
+        assert_eq!(usa.source, "mdx");
+        assert!(usa.senses[0].contains("美利坚"));
+
+        let idiom = translate_text(&cfg, "as a matter of fact", "zh")
+            .await
+            .expect("多词固定搭配应命中本地 MDX");
+        assert_eq!(idiom.source, "mdx");
+        assert!(idiom.senses[0].contains("事实上"));
+
         mdx::evict_unused(&[]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn source_cooldown_trips_on_timeout_and_resets_on_success() {
+        let key = "test_cooldown_src";
+        let now = Instant::now();
+        record_success(key);
+        assert!(!is_in_cooldown(key, now));
+
+        // 正常“未收录”不触发冷却
+        record_failure(key, false, "剑桥词典未找到该词条", now);
+        record_failure(key, false, "剑桥词典未找到该词条", now);
+        assert!(!is_in_cooldown(key, now));
+
+        // 连续两次网络异常触发 60s 冷却
+        record_failure(key, false, "请求失败: connection refused", now);
+        assert!(!is_in_cooldown(key, now));
+        record_failure(key, false, "请求失败: connection refused", now);
+        assert!(is_in_cooldown(key, now));
+
+        // 成功后立即解除冷却
+        record_success(key);
+        assert!(!is_in_cooldown(key, now));
+
+        // 单次超时立即触发冷却
+        record_failure(key, true, "请求超时", now);
+        assert!(is_in_cooldown(key, now));
+        record_success(key);
     }
 
     // 真网络请求：默认忽略，跑法 cargo test -- --ignored
