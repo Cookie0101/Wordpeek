@@ -84,6 +84,8 @@ npm install
 npm run tauri build
 ```
 
+参与开发请参阅[开发规范](CONTRIBUTING.md)，了解如何拆分提交和验证改动。
+
 ## 反馈与致谢
 - 本分支的 Bug、建议或使用问题，请直接在本仓库 [Issues](../../issues) 提交（请勿向原项目反馈本 Fork 的问题）。
 - 感谢原作者 [mrzym99](https://github.com/mrzym99) 开源了优秀的 [Wordpeek](https://github.com/mrzym99/Wordpeek) 项目。

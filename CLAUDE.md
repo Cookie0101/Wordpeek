@@ -1,5 +1,7 @@
 # Wordpeek
 
+提交前阅读 [开发规范](CONTRIBUTING.md)，按逻辑变更分批提交。
+
 ## Agent skills
 
 ### Issue tracker
