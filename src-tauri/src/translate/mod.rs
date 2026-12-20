@@ -352,6 +352,15 @@ pub struct WordInfo {
     /// 双语例句
     #[serde(default)]
     pub examples: Vec<ExampleItem>,
+    /// 命中的术语表项目名（未命中或未启用术语表时为空）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub glossary_project: Option<String>,
+    /// 术语命中标注（见 glossary::annotate_word_info）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub glossary_hits: Vec<crate::glossary::GlossaryHit>,
+    /// 术语命中时保留的翻译源原始译文，供与术语译文比对
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_senses: Option<Vec<String>>,
 }
 
 fn config_path(app: &AppHandle) -> Option<PathBuf> {
@@ -911,7 +920,9 @@ pub async fn translate(
 ) -> Result<WordInfo, String> {
     let cfg = state.lock().clone();
     let to = resolve_to(&text, to.as_deref());
-    translate_text(&cfg, &text, to).await
+    let info = translate_text(&cfg, &text, to).await?;
+    // 术语表标注在翻译管线之后：词典缓存里只存原始结果，切换项目即时生效
+    Ok(crate::glossary::annotate_with_active(&text, info))
 }
 
 #[cfg(test)]

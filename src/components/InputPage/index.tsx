@@ -13,6 +13,7 @@ import PdfCleanupBar from "../PdfCleanupBar";
 import Phonetic from "../Phonetic";
 import DictContent from "../DictContent";
 import DictPop from "../DictPop";
+import GlossaryHits from "../GlossaryHits";
 import { sourceLabel } from "../../lib/sourceLabels";
 import {
   applyCleanup,
@@ -37,6 +38,7 @@ export default function InputPage() {
   const [mode, setMode] = useState<"auto" | "en" | "zh">("auto");
   // 默认源（有道/必应）的结果，单独一行排在最前
   const [defaultInfo, setDefaultInfo] = useState<WordInfo | null>(null);
+  // 与当前 defaultInfo 对应的查询原文，供收藏状态同步与术语命中高亮准确对齐
   const [lookedText, setLookedText] = useState("");
   const [savedVocab, setSavedVocab] = useState(false);
   const vocabBusyRef = useRef(false);
@@ -105,6 +107,7 @@ export default function InputPage() {
       if (seqRef.current !== seq) return;
       // 失败清掉旧内容，别让上一段文本的译文配着报错一起显示
       setDefaultInfo(null);
+      setLookedText("");
       setError(String(err));
     } finally {
       if (seqRef.current === seq) setLoading(false);
@@ -302,6 +305,14 @@ export default function InputPage() {
           if (rows.length === 0) return null;
           return <SourceCompare rows={rows} copied={copiedKey} onCopy={copyRow} />;
         })()}
+        {defaultInfo && (
+          <GlossaryHits
+            sourceText={lookedText || text}
+            info={defaultInfo}
+            copied={copiedKey === "glossary-raw"}
+            onCopy={(val) => copyRow("glossary-raw", val)}
+          />
+        )}
 
         {/* 翻译中遮罩：旧内容留在下面，结果回来才替换，卡片只跳一次 */}
         <LoadingOverlay show={loading} />

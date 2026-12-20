@@ -124,6 +124,51 @@ export interface ExampleItem {
   zh: string;
 }
 
+/** 单条专业术语（与后端 GlossaryTerm 对应） */
+export interface GlossaryTerm {
+  id: string;
+  source: string;
+  target: string;
+  note?: string | null;
+  case_sensitive: boolean;
+  enabled: boolean;
+}
+
+/** 术语表项目（按领域/论文/项目维护） */
+export interface GlossaryProject {
+  id: string;
+  name: string;
+  description: string;
+  terms: GlossaryTerm[];
+  updated_at: number;
+}
+
+/** 持久化术语表根结构 */
+export interface GlossaryStore {
+  active_project_id: string | null;
+  projects: GlossaryProject[];
+}
+
+/** 翻译结果中的单条术语命中标注 */
+export interface GlossaryHit {
+  term_id: string;
+  source: string;
+  matched_text: string;
+  target: string;
+  note?: string | null;
+  case_sensitive?: boolean;
+  count?: number;
+  matched_in_translation: boolean;
+}
+
+/** 批量导入术语返回结果 */
+export interface GlossaryImportResult {
+  store: GlossaryStore;
+  added: number;
+  updated: number;
+  skipped: number;
+}
+
 export interface WordInfo {
   word: string;
   source: string;
@@ -141,6 +186,12 @@ export interface WordInfo {
   en_defs?: string[];
   /** 双语例句 */
   examples?: ExampleItem[];
+  /** 命中的术语表项目名（未命中或未启用时为空） */
+  glossary_project?: string | null;
+  /** 命中的专业术语列表 */
+  glossary_hits?: GlossaryHit[];
+  /** 术语命中时始终保留的翻译源原始译文，供比对 */
+  raw_senses?: string[] | null;
 }
 
 /** 截图翻译结果卡片载荷（screenshot-result 事件） */

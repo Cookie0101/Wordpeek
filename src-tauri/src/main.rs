@@ -6,6 +6,7 @@ use tauri::{Emitter, Manager};
 mod autostart;
 mod capture;
 mod geometry;
+mod glossary;
 mod hotkeys;
 mod ocr;
 mod screenshot;
@@ -125,6 +126,7 @@ fn main() {
                 .unwrap_or_else(|_| std::env::temp_dir());
             translate::dict_cache::init_cache_dir(config_dir.clone());
             vocab::init_store_dir(config_dir.clone());
+            glossary::init_glossary_dir(config_dir.clone());
             app.manage(parking_lot::Mutex::new(translate::load_config(&handle)));
 
             // 恢复用户拖过的弹窗宽度（高度由前端自适应，不持久化）
@@ -281,6 +283,14 @@ fn main() {
             vocab::remove_vocab_item,
             vocab::build_vocab_tsv,
             vocab::export_vocab_tsv_file,
+            glossary::get_glossary_store,
+            glossary::set_active_glossary_project,
+            glossary::create_glossary_project,
+            glossary::update_glossary_project,
+            glossary::delete_glossary_project,
+            glossary::upsert_glossary_term,
+            glossary::delete_glossary_term,
+            glossary::import_glossary_terms,
             hotkeys::get_failed_hotkeys,
             hotkeys::pause_hotkeys,
             hotkeys::resume_hotkeys,

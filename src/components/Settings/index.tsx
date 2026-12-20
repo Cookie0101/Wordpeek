@@ -5,6 +5,7 @@ import { useConfigForm, type SettingsSection, IS_MAC } from "../../hooks/useConf
 import TranslateTab from "./components/TranslateTab";
 import HotkeyTab from "./components/HotkeyTab";
 import VocabTab from "./components/VocabTab";
+import GlossaryTab from "./components/GlossaryTab";
 import ThemeIcons from "./components/ThemeIcons";
 import PermTab from "./components/PermTab";
 import AboutTab from "./components/AboutTab";
@@ -14,6 +15,7 @@ const SECTIONS: { id: SettingsSection; label: string }[] = [
   { id: "translate", label: "翻译源" },
   { id: "hotkey", label: "常规与快捷键" },
   { id: "vocab", label: "历史与生词" },
+  { id: "glossary", label: "术语表" },
   ...(IS_MAC ? [{ id: "perm" as const, label: "系统权限" }] : []),
   { id: "about", label: "关于" },
 ];
@@ -59,6 +61,7 @@ export default function SettingsPage() {
           {section === "translate" && <TranslateTab f={f} />}
           {section === "hotkey" && <HotkeyTab f={f} />}
           {section === "vocab" && <VocabTab f={f} />}
+          {section === "glossary" && <GlossaryTab />}
           {section === "perm" && IS_MAC && <PermTab />}
           {/* 常驻不卸载：切 tab 回来时更新检查/下载进度仍在（下载中切走再回来不重置） */}
           <div hidden={section !== "about"}>

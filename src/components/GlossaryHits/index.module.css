@@ -1,0 +1,240 @@
+/* 术语表命中标注区块：延续柔和灰纸与靛蓝强调 token，清晰呈现命中项与原始译文比对 */
+.box {
+  background: var(--wash);
+  border-radius: var(--r-sm);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+  padding: 8px 11px 10px;
+  margin-top: 8px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--t-micro);
+  font-weight: 600;
+  color: var(--accent);
+  letter-spacing: 0.02em;
+}
+
+.badgeDot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  flex: 0 0 auto;
+}
+
+.summary {
+  font-size: var(--t-micro);
+  color: var(--ink-3);
+}
+
+.sourceStrip {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: var(--r-xs);
+  background: var(--paper-raised);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+.sourceLabel {
+  font-size: var(--t-micro);
+  color: var(--ink-3);
+  font-weight: 500;
+}
+
+.sourceText {
+  font-size: var(--t-small);
+  line-height: 1.55;
+  color: var(--ink);
+  word-break: break-word;
+  user-select: text;
+}
+
+.mark {
+  background: var(--accent-wash);
+  color: var(--accent);
+  border-radius: 4px;
+  padding: 0 3px;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+.markMatched {
+  background: var(--accent-wash);
+  color: var(--accent);
+}
+
+.markSuggest {
+  background: var(--accent-wash);
+  color: var(--accent);
+  box-shadow: inset 0 -1.5px 0 var(--accent);
+}
+
+.chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.chip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 8px;
+  border-radius: var(--r-xs);
+  background: var(--paper-raised);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+.chipMain {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: var(--t-small);
+  line-height: 1.45;
+}
+
+.chipSource {
+  font-family: var(--font-mono);
+  font-size: var(--t-micro);
+  color: var(--ink-2);
+  background: var(--wash);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.chipArrow {
+  color: var(--ink-3);
+  font-size: var(--t-micro);
+}
+
+.chipTarget {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.chipCount {
+  font-size: var(--t-micro);
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+}
+
+.chipTag {
+  margin-left: auto;
+  font-size: var(--t-micro);
+  line-height: 1.2;
+  padding: 2px 6px;
+  border-radius: var(--r-pill);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.chipTagMatched {
+  color: var(--ink-2);
+  background: var(--wash);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.chipTagSuggest {
+  color: var(--accent);
+  background: var(--accent-wash);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+.chipNote {
+  font-size: var(--t-micro);
+  color: var(--ink-3);
+  line-height: 1.45;
+}
+
+.compare {
+  border-top: 1px solid var(--line);
+  padding-top: 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.compareHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.compareTitle {
+  font-size: var(--t-micro);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.compareHint {
+  font-size: var(--t-micro);
+  color: var(--ink-3);
+}
+
+.compareActions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.toggleBtn {
+  border: none;
+  background: transparent;
+  color: var(--ink-3);
+  font: var(--t-micro) / 1.2 var(--font-ui);
+  padding: 2px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+.toggleBtn:hover {
+  background: var(--wash-hover);
+  color: var(--ink);
+}
+
+.copyBtn {
+  width: 22px;
+  height: 22px;
+}
+
+.compareBody {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: var(--r-xs);
+  background: var(--paper-raised);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  font-size: var(--t-small);
+  line-height: 1.55;
+  color: var(--ink-2);
+  user-select: text;
+}
+
+.compareLine {
+  word-break: break-word;
+}

@@ -63,7 +63,7 @@ function normalizeSentenceOrder(
   return out;
 }
 
-export type SettingsSection = "translate" | "hotkey" | "vocab" | "perm" | "about";
+export type SettingsSection = "translate" | "hotkey" | "vocab" | "glossary" | "perm" | "about";
 export type HotkeyField = "hotkey" | "iconHotkey" | "inputHotkey" | "screenshotHotkey";
 
 export const DEFAULT_HOTKEYS: Record<HotkeyField, string> = {
@@ -159,6 +159,7 @@ export function useConfigForm() {
             sec === "translate" ||
             sec === "hotkey" ||
             sec === "vocab" ||
+            sec === "glossary" ||
             sec === "about" ||
             (sec === "perm" && IS_MAC)
           ) {

@@ -8,6 +8,7 @@ import type { Selection, ShotResult, WordInfo } from "../../types";
 import SenseList from "../SenseList";
 import DictContent from "../DictContent";
 import DictPop from "../DictPop";
+import GlossaryHits from "../GlossaryHits";
 import LoadingOverlay from "../LoadingOverlay";
 import s from "./index.module.css";
 import ContentBox from "../ContentBox";
@@ -61,6 +62,8 @@ export default function Popup() {
   // 防透明区域吞掉下层点击；min 防查词时塌成一条，上限交给 Rust 按屏幕钳制
   const { setBody, refit } = useAutoFitWindow("main", 67, 214);
   const [word, setWord] = useState("");
+  // 本次已翻译的原文（与 word 分离，避免用户正在改输入框时高亮条错位）
+  const [lookedWord, setLookedWord] = useState("");
   // 最近一次实际查词的词：改词框只在真正变化后才重查，避免回车+失焦查两次
   const lastLooked = useRef("");
   // 统一弹窗生命周期与异步请求守卫：划词、截图、关窗共享同一代次令牌，
@@ -357,6 +360,7 @@ export default function Popup() {
     win.hide();
     lastLooked.current = "";
     setWord("");
+    setLookedWord("");
     setInfo(null);
     setBusy(false);
     setError("");
@@ -401,11 +405,13 @@ export default function Popup() {
       const res = await invoke<WordInfo>("translate", { text: w });
       if (!isRequestCurrent(guardRef.current, req)) return; // 已有更新的查询，丢弃过期结果
       setInfo(res);
+      setLookedWord(w);
       const payload = buildStudyPayloadFromWordInfo(res, "selection", w);
       if (payload) recordHistory(payload).catch(() => {});
     } catch (err) {
       if (!isRequestCurrent(guardRef.current, req)) return;
       setInfo(null); // 失败要清掉旧内容，别让上一词的结果配着报错一起显示
+      setLookedWord("");
       setError(String(err));
     } finally {
       if (isRequestCurrent(guardRef.current, req)) setBusy(false);
@@ -645,20 +651,28 @@ export default function Popup() {
           )}
           {shotResult.error && <div className="error">{shotResult.error}</div>}
           {shotResult.info && (
-            <ContentBox
-              label={shotResult.info.source_label || sourceLabel(shotResult.info.source)}
-              copied={copied === "translation"}
-              onCopy={() => doCopy("translation", shotResult.info!.senses.join("\n"))}
-              extraActions={starButton}
-            >
-              {shotResult.info.html ||
-              (shotResult.info.en_defs?.length ?? 0) > 0 ||
-              (shotResult.info.examples?.length ?? 0) > 0 ? (
-                <DictContent info={shotResult.info} />
-              ) : (
-                <SenseList senses={shotResult.info.senses} className={s.shotSenses} />
-              )}
-            </ContentBox>
+            <>
+              <ContentBox
+                label={shotResult.info.source_label || sourceLabel(shotResult.info.source)}
+                copied={copied === "translation"}
+                onCopy={() => doCopy("translation", shotResult.info!.senses.join("\n"))}
+                extraActions={starButton}
+              >
+                {shotResult.info.html ||
+                (shotResult.info.en_defs?.length ?? 0) > 0 ||
+                (shotResult.info.examples?.length ?? 0) > 0 ? (
+                  <DictContent info={shotResult.info} />
+                ) : (
+                  <SenseList senses={shotResult.info.senses} className={s.shotSenses} />
+                )}
+              </ContentBox>
+              <GlossaryHits
+                sourceText={shotResult.text || draft}
+                info={shotResult.info}
+                copied={copied === "glossary-raw"}
+                onCopy={(txt) => doCopy("glossary-raw", txt)}
+              />
+            </>
           )}
         </>
       )}
@@ -678,6 +692,13 @@ export default function Popup() {
           ) : (
             <DictContent info={info} onJump={lookup} />
           )}
+
+          <GlossaryHits
+            sourceText={lookedWord || word}
+            info={info}
+            copied={copied === "glossary-raw"}
+            onCopy={(txt) => doCopy("glossary-raw", txt)}
+          />
 
           {info.word_forms.length > 0 && (
             <div className={s.section}>

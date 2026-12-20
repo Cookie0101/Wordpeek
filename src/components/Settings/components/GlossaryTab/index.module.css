@@ -1,0 +1,376 @@
+/* 术语表设置页样式：延续 Wordpeek 柔和灰纸与靛蓝强调 token 体系 */
+.activeRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+}
+
+.activeSelect {
+  flex: 0 0 auto;
+  min-width: 186px;
+  max-width: 240px;
+  padding: 5px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--paper-raised);
+  color: var(--ink);
+  font: var(--t-small) / 1.4 var(--font-ui);
+  cursor: pointer;
+}
+
+.activeSelect:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.projectStrip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.projectPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  background: var(--paper-raised);
+  color: var(--ink-2);
+  font: var(--t-small) / 1.3 var(--font-ui);
+  cursor: pointer;
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease),
+    color var(--dur) var(--ease);
+}
+
+.projectPill:hover {
+  border-color: var(--line-strong);
+  background: var(--wash-hover);
+  color: var(--ink);
+}
+
+.projectPillSelected {
+  border-color: var(--accent-line);
+  background: var(--accent-wash);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.activeDot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  flex: 0 0 auto;
+}
+
+.pillCount {
+  font-size: var(--t-micro);
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+}
+
+.projectCard {
+  background: var(--wash);
+  border-radius: var(--r-sm);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.projectHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.projectMeta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.projectTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.projectTitle {
+  font-size: var(--t-body);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.activeBadge {
+  font-size: var(--t-micro);
+  line-height: 1.2;
+  padding: 2px 6px;
+  border-radius: var(--r-pill);
+  background: var(--accent-wash);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+  font-weight: 500;
+}
+
+.projectDesc {
+  font-size: var(--t-small);
+  color: var(--ink-3);
+  word-break: break-word;
+}
+
+.projectActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+}
+
+.ghostBtn {
+  border: 1px solid var(--line-strong);
+  background: var(--paper-raised);
+  color: var(--ink-2);
+  border-radius: var(--r-xs);
+  padding: 4px 9px;
+  font: var(--t-micro) / 1.3 var(--font-ui);
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
+}
+
+.ghostBtn:hover:not(:disabled) {
+  background: var(--wash-hover);
+  color: var(--ink);
+}
+
+.ghostBtn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.dangerBtn {
+  border: 1px solid var(--line-strong);
+  background: var(--paper-raised);
+  color: var(--danger);
+  border-radius: var(--r-xs);
+  padding: 4px 9px;
+  font: var(--t-micro) / 1.3 var(--font-ui);
+  cursor: pointer;
+}
+
+.dangerBtn:hover:not(:disabled) {
+  background: var(--wash-hover);
+}
+
+.formCard {
+  background: var(--wash);
+  border-radius: var(--r-sm);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.formGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.formField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--t-micro);
+  color: var(--ink-2);
+}
+
+.textInput {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 9px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--line-strong);
+  background: var(--paper-raised);
+  color: var(--ink);
+  font: var(--t-small) / 1.4 var(--font-ui);
+}
+
+.textInput:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.bulkArea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 92px;
+  resize: vertical;
+  padding: 7px 9px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--line-strong);
+  background: var(--paper-raised);
+  color: var(--ink);
+  font: var(--t-small) / 1.5 var(--font-mono);
+}
+
+.bulkArea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.formFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.checkGroup {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.checkLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--t-small);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.searchInput {
+  flex: 1 1 180px;
+  min-width: 140px;
+  padding: 6px 9px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--line-strong);
+  background: var(--paper-raised);
+  color: var(--ink);
+  font: var(--t-small) / 1.4 var(--font-ui);
+}
+
+.searchInput:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.termRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+}
+
+.termInfo {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.termPair {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: var(--t-small);
+}
+
+.termSource {
+  font-family: var(--font-mono);
+  font-size: var(--t-small);
+  color: var(--ink);
+  font-weight: 500;
+  word-break: break-word;
+}
+
+.termArrow {
+  color: var(--ink-3);
+  font-size: var(--t-micro);
+}
+
+.termTarget {
+  color: var(--ink);
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.termNote {
+  font-size: var(--t-micro);
+  color: var(--ink-3);
+  word-break: break-word;
+}
+
+.caseBtn {
+  border: 1px solid var(--line);
+  background: var(--paper-raised);
+  color: var(--ink-3);
+  border-radius: var(--r-xs);
+  padding: 2px 6px;
+  font: var(--t-micro) / 1.2 var(--font-mono);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.caseBtn:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.caseBtnOn {
+  border-color: var(--accent-line);
+  background: var(--accent-wash);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.termActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.noticeBar {
+  margin-top: 8px;
+  font-size: var(--t-small);
+  color: var(--accent);
+}
+
+.errorBar {
+  margin-top: 8px;
+  font-size: var(--t-small);
+  color: var(--danger);
+}
+
+.bulkPreview {
+  font-size: var(--t-micro);
+  color: var(--ink-3);
+}

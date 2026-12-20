@@ -352,6 +352,8 @@ pub(crate) fn screenshot_finish(app: AppHandle, x: i32, y: i32, w: i32, h: i32) 
                             &cfg, &text, to,
                         )) {
                             Ok(info) => {
+                                // 与划词/输入翻译一致：按当前启用的术语表标注命中，保留原始译文
+                                let info = crate::glossary::annotate_with_active(&text, info);
                                 shot_payload(true, Some(text), raw_text, Some(info), None, &ctx)
                             }
                             Err(e) => shot_payload(true, Some(text), raw_text, None, Some(e), &ctx),
