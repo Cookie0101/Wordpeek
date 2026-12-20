@@ -40,7 +40,11 @@ jobs:
           fi
           echo "版本一致: $CONF"
 
-      # 现有 49 个 Rust 测试全部平台无关纯函数，无需真窗口
+      # 非测试构建检查（不启用 dev-dependencies，避免测试依赖掩盖正式构建缺失 feature）
+      - name: Rust check (non-test)
+        run: cargo check --manifest-path src-tauri/Cargo.toml
+
+      # 现有 Rust 测试全部平台无关纯函数，无需真窗口
       - name: Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
@@ -68,6 +72,10 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm ci
+
+      # 非测试构建检查 + 兜底编译检查 macos.rs
+      - name: Rust check (non-test)
+        run: cargo check --manifest-path src-tauri/Cargo.toml
 
       # cfg(windows) 代码不参与编译自动跳过；同时兜底编译检查 macos.rs（本地无 mac 工具链）
       - name: Rust tests
