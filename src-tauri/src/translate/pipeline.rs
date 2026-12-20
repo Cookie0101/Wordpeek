@@ -3,11 +3,13 @@
 //! - 整句/长段/中→英：直接走句子主源（DeepL 可选 + 必应兜底），避免单词词典无效等待。
 //! 能力过滤（supports）与就绪过滤（ready）统一在这里落地，源内不再散落方向判断。
 
+use std::collections::HashSet;
+
 use crate::translate::{
     AppConfig, DictSourceConfig, WordInfo, default_dict_sources, dict_cache, mdx,
     normalize_dict_mode,
 };
-use super::sources::find_source;
+use super::sources::{custom_deepl, find_source};
 
 pub(crate) fn dict_base_label(id: &str) -> &'static str {
     match id {
@@ -26,11 +28,46 @@ fn effective_dict_sources(cfg: &AppConfig) -> Vec<DictSourceConfig> {
     }
 }
 
-/// 句子翻译顺序：DeepL（勾上才进链）在前；必应永远垫底兜底
+/// 句子翻译顺序：按用户配置的 sentence_order 依次取已启用且就绪的渠道（自定义 DeepL / 小牛 / DeepL 免费），必应永远垫底兜底
 pub(crate) fn sentence_order(cfg: &AppConfig) -> Vec<String> {
+    let mut candidates: Vec<String> = Vec::new();
+    let mut seen = HashSet::new();
+    for id in &cfg.sentence_order {
+        if seen.insert(id.clone()) {
+            candidates.push(id.clone());
+        }
+    }
+    for c in &cfg.custom_deepls {
+        let key = format!("custom:{}", c.id);
+        if seen.insert(key.clone()) {
+            candidates.push(key);
+        }
+    }
+    for builtin in ["niutrans", "deepl"] {
+        if seen.insert(builtin.to_string()) {
+            candidates.push(builtin.to_string());
+        }
+    }
+
     let mut order = Vec::new();
-    if cfg.sources.iter().any(|s| s == "deepl") {
-        order.push("deepl".into());
+    for id in candidates {
+        if id == "deepl" {
+            if cfg.sources.iter().any(|s| s == "deepl") {
+                order.push("deepl".into());
+            }
+        } else if id == "niutrans" {
+            if cfg.niutrans.enabled && !cfg.niutrans.api_key.trim().is_empty() {
+                order.push("niutrans".into());
+            }
+        } else if let Some(cid) = id.strip_prefix("custom:") {
+            if cfg
+                .custom_deepls
+                .iter()
+                .any(|c| c.id == cid && c.enabled && !c.endpoint.trim().is_empty())
+            {
+                order.push(id);
+            }
+        }
     }
     order.push("bing".into());
     order
@@ -52,7 +89,10 @@ pub(crate) fn build_order(cfg: &AppConfig) -> Vec<String> {
 fn capable_order(cfg: &AppConfig, to: &str) -> Vec<String> {
     build_order(cfg)
         .into_iter()
-        .filter(|s| find_source(s).is_some_and(|src| src.supports("auto", to)))
+        .filter(|s| {
+            s.starts_with("custom:")
+                || find_source(s).is_some_and(|src| src.supports("auto", to))
+        })
         .collect()
 }
 
@@ -167,15 +207,42 @@ pub async fn translate_text(cfg: &AppConfig, text: &str, to: &str) -> Result<Wor
         }
     }
 
-    // 2. 句子翻译源（及单词词典全未命中时的兜底）：DeepL → 必应
+    // 2. 句子翻译源（及单词词典全未命中时的兜底）：按优先级依次尝试自定义 DeepL / 小牛 / DeepL 免费 → 必应
     let order: Vec<String> = sentence_order(cfg)
         .into_iter()
-        .filter(|s| find_source(s).is_some_and(|src| src.supports("auto", to)))
+        .filter(|s| {
+            s.starts_with("custom:")
+                || find_source(s).is_some_and(|src| src.supports("auto", to))
+        })
         .collect();
     if order.is_empty() && errors.is_empty() {
         return Err("没有可用的翻译源：内置源已关闭且未勾选额外源".into());
     }
     for src in order {
+        if let Some(cid) = src.strip_prefix("custom:") {
+            let Some(item) = cfg.custom_deepls.iter().find(|c| c.id == cid) else {
+                continue;
+            };
+            let attempt = tokio::time::timeout(
+                SOURCE_TIMEOUT,
+                custom_deepl::translate_with_endpoint(
+                    text,
+                    to,
+                    &item.endpoint,
+                    &item.token,
+                    &item.name,
+                ),
+            );
+            match attempt.await {
+                Ok(Ok(result)) => return Ok(result),
+                Ok(Err(e)) => errors.push(format!("[{}] {e}", item.name)),
+                Err(_) => errors.push(format!(
+                    "[{}] 请求超时（{:#?}，已跳过）",
+                    item.name, SOURCE_TIMEOUT
+                )),
+            }
+            continue;
+        }
         let attempt = tokio::time::timeout(SOURCE_TIMEOUT, try_translate(&src, text, cfg, to));
         match attempt.await {
             Ok(Ok(result)) => return Ok(result),
@@ -192,9 +259,55 @@ pub async fn translate_text(cfg: &AppConfig, text: &str, to: &str) -> Result<Wor
 
 #[cfg(test)]
 mod tests {
-    use crate::translate::{AppConfig, DictSourceConfig, MdxDictConfig};
+    use crate::translate::{
+        AppConfig, CustomDeeplConfig, DictSourceConfig, MdxDictConfig, NiutransConfig,
+    };
 
     use super::*;
+
+    #[test]
+    fn sentence_order_honors_custom_deepl_niutrans_and_priority() {
+        let mut cfg = AppConfig::default();
+        cfg.sources = vec!["deepl".into()];
+        cfg.niutrans = NiutransConfig {
+            api_key: "key-123".into(),
+            enabled: true,
+        };
+        cfg.custom_deepls = vec![
+            CustomDeeplConfig {
+                id: "c1".into(),
+                name: "自建主线".into(),
+                endpoint: "https://deeplx.example.com/translate".into(),
+                token: String::new(),
+                enabled: true,
+            },
+            CustomDeeplConfig {
+                id: "c2".into(),
+                name: "停用备用".into(),
+                endpoint: "https://backup.example.com/translate".into(),
+                token: String::new(),
+                enabled: false,
+            },
+        ];
+        cfg.sentence_order = vec![
+            "custom:c1".into(),
+            "niutrans".into(),
+            "custom:c2".into(),
+            "deepl".into(),
+        ];
+        assert_eq!(
+            sentence_order(&cfg),
+            vec!["custom:c1", "niutrans", "deepl", "bing"]
+        );
+        assert_eq!(
+            capable_order(&cfg, "en"),
+            vec!["custom:c1", "niutrans", "deepl", "bing"]
+        );
+
+        // 小牛未填 Key 时自动跳过
+        cfg.niutrans.api_key.clear();
+        assert_eq!(sentence_order(&cfg), vec!["custom:c1", "deepl", "bing"]);
+    }
 
     #[test]
     fn dict_sources_precede_sentence_sources() {

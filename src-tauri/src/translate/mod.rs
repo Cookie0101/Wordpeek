@@ -58,6 +58,36 @@ pub struct AppConfig {
     /// 在线 / 离线缓存词典源顺序与模式（有道 / 剑桥 / 欧路）
     #[serde(default = "default_dict_sources")]
     pub dict_sources: Vec<DictSourceConfig>,
+    /// 句子翻译优先级顺序（记录可配置源 ID，如 "custom:<id>" | "niutrans" | "deepl"；必应永远兜底在末位）
+    #[serde(default)]
+    pub sentence_order: Vec<String>,
+    /// 小牛翻译配置（整句 / 长文 / 中译英）
+    #[serde(default)]
+    pub niutrans: NiutransConfig,
+    /// 用户添加的自建 DeepL / DeepLX 端点列表
+    #[serde(default)]
+    pub custom_deepls: Vec<CustomDeeplConfig>,
+}
+
+/// 小牛翻译配置项
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq, Eq)]
+pub struct NiutransConfig {
+    #[serde(default)]
+    pub api_key: String,
+    #[serde(default)]
+    pub enabled: bool,
+}
+
+/// 用户添加的自建 DeepL / DeepLX 端点配置项
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq, Eq)]
+pub struct CustomDeeplConfig {
+    pub id: String,
+    pub name: String,
+    pub endpoint: String,
+    #[serde(default)]
+    pub token: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
 }
 
 /// 支持在线 + 离线缓存双模式的内置词典源列表
@@ -136,6 +166,57 @@ pub(crate) fn migrate_dict_sources(cfg: &mut AppConfig) {
     cfg.dict_sources = normalized;
 }
 
+/// 句子源配置归一化：清理自定义 DeepL 字段、保证 sentence_order 与当前渠道集合同步
+pub(crate) fn migrate_sentence_config(cfg: &mut AppConfig) {
+    let mut seen_ids = HashSet::new();
+    let mut cleaned_customs = Vec::new();
+    for (idx, mut item) in cfg.custom_deepls.drain(..).enumerate() {
+        item.endpoint = item.endpoint.trim().to_string();
+        item.token = item.token.trim().to_string();
+        item.name = item.name.trim().to_string();
+        if item.name.is_empty() {
+            item.name = format!("自建 DeepL {}", idx + 1);
+        }
+        item.id = item.id.trim().to_string();
+        if item.id.is_empty() {
+            item.id = format!("deeplx-{idx}");
+        }
+        if seen_ids.insert(item.id.clone()) {
+            cleaned_customs.push(item);
+        }
+    }
+    cfg.custom_deepls = cleaned_customs;
+    cfg.niutrans.api_key = cfg.niutrans.api_key.trim().to_string();
+
+    let valid_custom_keys: Vec<String> = cfg
+        .custom_deepls
+        .iter()
+        .map(|d| format!("custom:{}", d.id))
+        .collect();
+    let valid_custom_set: HashSet<&str> = valid_custom_keys.iter().map(String::as_str).collect();
+
+    let mut seen_order = HashSet::new();
+    let mut order = Vec::new();
+    for id in &cfg.sentence_order {
+        let valid = id == "niutrans" || id == "deepl" || valid_custom_set.contains(id.as_str());
+        if valid && seen_order.insert(id.clone()) {
+            order.push(id.clone());
+        }
+    }
+    // 补齐未在 sentence_order 中登记的新增渠道（自定义 DeepL → 小牛 → DeepL 免费）
+    for key in &valid_custom_keys {
+        if seen_order.insert(key.clone()) {
+            order.push(key.clone());
+        }
+    }
+    for builtin in ["niutrans", "deepl"] {
+        if seen_order.insert(builtin.to_string()) {
+            order.push(builtin.to_string());
+        }
+    }
+    cfg.sentence_order = order;
+}
+
 fn default_source() -> String {
     "youdao".into()
 }
@@ -212,6 +293,9 @@ impl Default for AppConfig {
             theme: default_theme(),
             mdx_dicts: Vec::new(),
             dict_sources: default_dict_sources(),
+            sentence_order: vec!["niutrans".into(), "deepl".into()],
+            niutrans: NiutransConfig::default(),
+            custom_deepls: Vec::new(),
         }
     }
 }
@@ -328,6 +412,7 @@ pub fn load_config(app: &AppHandle) -> AppConfig {
     };
     migrate_sources(&mut cfg);
     migrate_dict_sources(&mut cfg);
+    migrate_sentence_config(&mut cfg);
     cfg
 }
 
@@ -506,6 +591,79 @@ pub fn clear_dict_cache(source: String) -> Result<(), String> {
         return Err(format!("未知词典源: {source}"));
     }
     dict_cache::clear(&source)
+}
+
+/// 保存句子翻译配置（DeepL 免费开关、优先级顺序、小牛翻译、自定义 DeepL/DeepLX 列表），不重注册快捷键
+#[tauri::command]
+pub fn save_sentence_config(
+    app: AppHandle,
+    state: State<SharedConfig>,
+    sources: Vec<String>,
+    sentence_order: Vec<String>,
+    niutrans: NiutransConfig,
+    custom_deepls: Vec<CustomDeeplConfig>,
+) -> Result<(), String> {
+    for item in &custom_deepls {
+        let ep = item.endpoint.trim();
+        if !ep.is_empty() {
+            sources::custom_deepl::validate_endpoint(ep)?;
+        }
+    }
+    let path = config_path(&app).ok_or("无法定位配置目录")?;
+    let has_deepl = sources.iter().any(|s| s == "deepl");
+    let _write = CONFIG_WRITE.lock();
+    let snapshot = {
+        let mut guard = state.lock();
+        guard.sources = if has_deepl {
+            vec!["deepl".into()]
+        } else {
+            vec!["bing".into()]
+        };
+        guard.sentence_order = sentence_order;
+        guard.niutrans = niutrans;
+        guard.custom_deepls = custom_deepls;
+        migrate_sentence_config(&mut guard);
+        guard.clone()
+    };
+    write_config(&path, &snapshot)?;
+    let _ = app.emit("config-changed", ());
+    Ok(())
+}
+
+/// 测试小牛翻译 API Key 连通性（设置页一键测试）
+#[tauri::command]
+pub async fn test_niutrans(api_key: String) -> Result<String, String> {
+    let attempt = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        sources::niutrans::translate_with_key("Hello world", "zh", &api_key),
+    )
+    .await;
+    match attempt {
+        Ok(Ok(info)) => Ok(format!(
+            "连接成功（示例译文：{}）",
+            info.senses.first().map(String::as_str).unwrap_or("")
+        )),
+        Ok(Err(e)) => Err(e),
+        Err(_) => Err("请求超时（10s），请检查网络或代理设置".into()),
+    }
+}
+
+/// 测试自定义 DeepL / DeepLX 端点连通性（设置页一键测试）
+#[tauri::command]
+pub async fn test_custom_deepl(endpoint: String, token: String) -> Result<String, String> {
+    let attempt = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        sources::custom_deepl::translate_with_endpoint("Hello world", "zh", &endpoint, &token, "测试"),
+    )
+    .await;
+    match attempt {
+        Ok(Ok(info)) => Ok(format!(
+            "连接成功（示例译文：{}）",
+            info.senses.first().map(String::as_str).unwrap_or("")
+        )),
+        Ok(Err(e)) => Err(e),
+        Err(_) => Err("请求超时（10s），请检查端点地址或网络".into()),
+    }
 }
 
 /// 快捷键 + OCR 语言（快捷键 tab 的「保存」按钮）
@@ -857,5 +1015,26 @@ mod tests {
                 ("eudic", "offline_first"),
             ]
         );
+    }
+
+    #[test]
+    fn migrate_sentence_config_normalizes_order_and_custom_channels() {
+        let mut cfg: AppConfig = serde_json::from_str("{}").unwrap();
+        migrate_sentence_config(&mut cfg);
+        assert_eq!(cfg.sentence_order, vec!["niutrans", "deepl"]);
+
+        cfg.custom_deepls = vec![CustomDeeplConfig {
+            id: "d1".into(),
+            name: "  我的 DeepLX  ".into(),
+            endpoint: " http://127.0.0.1:1188/translate ".into(),
+            token: " tok ".into(),
+            enabled: true,
+        }];
+        cfg.sentence_order = vec!["deepl".into(), "custom:deleted".into(), "niutrans".into()];
+        migrate_sentence_config(&mut cfg);
+        assert_eq!(cfg.custom_deepls[0].name, "我的 DeepLX");
+        assert_eq!(cfg.custom_deepls[0].endpoint, "http://127.0.0.1:1188/translate");
+        assert_eq!(cfg.custom_deepls[0].token, "tok");
+        assert_eq!(cfg.sentence_order, vec!["deepl", "niutrans", "custom:d1"]);
     }
 }
