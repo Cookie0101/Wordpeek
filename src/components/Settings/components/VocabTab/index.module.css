@@ -170,7 +170,7 @@
 }
 
 /* 清空历史二次确认条：明确告知绝不影响生词本 */
-.confirmBar {
+.manageBar, .confirmBar {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -181,6 +181,11 @@
   background: color-mix(in srgb, var(--danger) 7%, var(--paper));
   font-size: var(--t-small);
   color: var(--ink);
+}
+
+.manageBar {
+  border-color: var(--line);
+  background: var(--paper-raised);
 }
 
 .confirmText {

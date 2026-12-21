@@ -170,6 +170,8 @@ export default function VocabTab({ f, jump }: { f: ConfigForm; jump?: { tab: num
 
   const handleStarHistory = async (item: HistoryEntry) => {
     setError("");
+    const saved = vocab.find(entry => normalizeWordKey(entry.word) === normalizeWordKey(item.word));
+    if (saved) return changeEntries([saved.id], "vocab");
     const payload: StudyEntryInput = {
       word: item.word,
       translation: item.translation,
@@ -211,13 +213,13 @@ export default function VocabTab({ f, jump }: { f: ConfigForm; jump?: { tab: num
     return () => clearTimeout(timer);
   }, [undo]);
 
-  const changeEntries = async (ids?: string[]) => {
+  const changeEntries = async (ids?: string[], kind = subTab) => {
     if (deleting) return;
     setDeleting(true);
     setError("");
     try {
       if (ids) {
-        setUndo(await invoke<string>("delete_study_entries", { kind: subTab, ids }));
+        setUndo(await invoke<string>("delete_study_entries", { kind, ids }));
         if (editingId && ids.includes(editingId)) setEditingId(null);
       } else {
         await invoke("undo_study_delete", { token: undo });
@@ -421,12 +423,12 @@ export default function VocabTab({ f, jump }: { f: ConfigForm; jump?: { tab: num
       </div>
 
       {managing && !confirmClear && (
-        <div className={vs.confirmBar}>
+        <div className={vs.manageBar}>
           <button className={vs.actionBtn} disabled={!visible.length}
             onClick={() => setChecked(selected.length === visible.length ? [] : visible.map(item => item.id))}>
             {visible.length && selected.length === visible.length ? "取消全选" : "全选当前结果"}
           </button>
-          <button className={vs.dangerSolidBtn} disabled={deleting || !selected.length}
+          <button className={vs.actionBtn + " " + vs.actionBtnDanger} disabled={deleting || !selected.length}
             onClick={() => setConfirmClear(true)}>删除所选 ({selected.length})</button>
         </div>
       )}
