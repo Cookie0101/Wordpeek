@@ -73,3 +73,13 @@ test("selection and dismissal suppress late OCR success or error", () => {
   invalidateAll(g);
   assert.equal(acceptShot(g, 2), undefined);
 });
+
+test("editing OCR text invalidates the pending translation without moving the card", () => {
+  const guard = createPopupGuard();
+  startShot(guard, 8);
+  const cycle = acceptShot(guard, 8)!;
+  const old = beginRequest(guard);
+  beginRequest(guard);
+  assert.equal(isRequestCurrent(guard, old), false);
+  assert.equal(isCycleCurrent(guard, cycle), true);
+});

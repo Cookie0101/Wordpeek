@@ -23,7 +23,6 @@ import {
   recordHistory,
   toggleVocab,
 } from "../../lib/vocab";
-import logo from "../../assets/logo.png";
 import { useAutoFitWindow } from "../../hooks/useAutoFitWindow";
 import { focusCard, useCardDismiss } from "../../hooks/useCardDismiss";
 import { isSentenceText } from "../../lib/text";
@@ -52,15 +51,17 @@ import {
 const SHOT_CARD_WIDTH = 560;
 
 /** 等结果再 show 的最长等待（仅单词）：比它慢就先弹加载态卡片，避免「划了没反应」；
- *  句子翻译慢，不等，立即 show 出半透明遮罩 */
-const SHOW_WAIT_MS = 400;
+ *  句子翻译慢，不等，立即显示原文 */
+const SHOW_WAIT_MS = 150;
 
-/** 划词/截图统一弹窗：同一张卡片，标题行 = 可编辑原文 + 「对比各源」按钮 */
+/** 划词/截图统一弹窗：同一张卡片，标题行放置来源与固定、复制、收藏等操作 */
 export default function Popup() {
   const win = getCurrentWindow();
   // chrome=67（padding+border 35 + header 32）：内容高度上报 Rust 让窗口收缩，
   // 防透明区域吞掉下层点击；min 防查词时塌成一条，上限交给 Rust 按屏幕钳制
   const { setBody, refit } = useAutoFitWindow("main", 67, 214);
+  const [pinned, setPinned] = useState(false);
+  const [trail, setTrail] = useState<{ word: string; info: WordInfo; pdf: PdfCleanupState }[]>([]);
   const [word, setWord] = useState("");
   // 本次已翻译的原文（与 word 分离，避免用户正在改输入框时高亮条错位）
   const [lookedWord, setLookedWord] = useState("");
@@ -71,7 +72,6 @@ export default function Popup() {
   const guardRef = useRef(createPopupGuard());
   const inShotModeRef = useRef(false);
   const [info, setInfo] = useState<WordInfo | null>(null);
-  // 主翻译在途：期间保留上一份内容不卸载，只盖一层遮罩，结果到达后一次性替换（卡片只跳一次）
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const cardRef = useRef<HTMLDivElement | null>(null);
@@ -112,13 +112,13 @@ export default function Popup() {
 
   const inShot = !!shotResult;
   const activeText = (inShot ? draft : word).trim();
-  // 遮罩 + 统一 busy：两种模式都等结果回来才换内容
-  const mainLoading = busy;
+
 
   // 用编辑后的截图原文重译，结果回填卡片（不清空 draft）
   const retranslate = (text: string, to: string = shotTo) => {
     if (!text.trim()) return;
-    setShotResult((r) => (r ? { ...r, error: null } : r)); // 旧译文留着给遮罩垫高
+    setCopied("");
+    setShotResult((r) => (r ? { ...r, info: null, error: null } : r));
     const req = beginRequest(guardRef.current); // 连点方向或新截图到达时，慢的旧请求不能覆盖新结果
     setBusy(true);
     invoke<WordInfo>("translate", { text, to })
@@ -140,6 +140,7 @@ export default function Popup() {
 
   // 切方向顺手按新方向重译当前原文，省一次点「重新翻译」
   const pickTo = (to: "auto" | "en" | "zh") => {
+    if (shotTo === to) return;
     setShotTo(to);
     retranslate(draft, to);
   };
@@ -189,6 +190,7 @@ export default function Popup() {
         const myCycle = beginCycle(guardRef.current);
         const stale = () => disposed || !isCycleCurrent(guardRef.current, myCycle);
         const { text, raw_text, x, y } = e.payload;
+        setTrail([]);
         const trimmed = text.trim();
         setShotResult(null); // 新的划词到达，退出截图模式
         inShotModeRef.current = false;
@@ -219,7 +221,7 @@ export default function Popup() {
         }
         if (stale()) return;
         // 单词：等结果再显示（结果在 SHOW_WAIT_MS 内回来，卡片带着完整内容 show，零闪烁），
-        // 慢了先弹加载态卡片；句子翻译慢，不等待，立即 show，遮罩盖在半透明层上转
+        // 慢了先弹加载态卡片；句子翻译慢，不等待，立即显示原文
         if (!isSentenceText(text.trim())) {
           await Promise.race([lookupDone, new Promise((r) => setTimeout(r, SHOW_WAIT_MS))]);
           if (stale()) return;
@@ -252,6 +254,8 @@ export default function Popup() {
         const stale = () => disposed || !isCycleCurrent(guardRef.current, myCycle);
         setBusy(false);
         setError("");
+        setTrail([]);
+        setInfo(null);
         setShotResult(e.payload);
         setDraft(e.payload.text ?? ""); // 新一轮结果重置编辑副本
         setShotTo("auto"); // 新一轮回到自动检测，不沿用上轮手动方向
@@ -262,7 +266,9 @@ export default function Popup() {
               ? syncCleanupStateForInput(createIdleCleanupState(), e.payload.text)
               : createIdleCleanupState()
         );
-        if (e.payload.ok && e.payload.info) {
+        if (e.payload.ok && e.payload.text && !e.payload.info && !e.payload.error) {
+          retranslate(e.payload.text, "auto");
+        } else if (e.payload.ok && e.payload.info) {
           // 截图自动记历史：仅记录识别文本与译文，绝不保存截图原图
           const payload = buildStudyPayloadFromWordInfo(
             e.payload.info,
@@ -356,6 +362,8 @@ export default function Popup() {
   // 纯函数在 lib/cardDismiss.ts），这里只负责执行
   const hideAndReset = useCallback(() => {
     invalidateAll(guardRef.current);
+    setPinned(false);
+    setTrail([]);
     // 保持截图宽度保护直到下一次划词，忽略隐藏后的延迟 resize。
     win.hide();
     lastLooked.current = "";
@@ -373,7 +381,7 @@ export default function Popup() {
   }, []);
 
   // 收起轮询：visible ∧ ¬cursorInCard ∧ (blur 语义 ∨ 全局点击语义)，见 §5.1
-  const { markShown } = useCardDismiss({ cardRef, onDismiss: hideAndReset });
+  const { markShown } = useCardDismiss({ cardRef, pinned, onDismiss: hideAndReset });
 
   // 按 Esc 快速收起翻译卡片（输入法组合选词期间不拦截；若 DictPop 小卡开着会先由它消费）
   useEffect(() => {
@@ -396,6 +404,9 @@ export default function Popup() {
     if (!opts?.keepCleanup) {
       setPdfCleanup(createIdleCleanupState());
     }
+    setInfo(null);
+    setCopied("");
+    setLookedWord("");
     lastLooked.current = w.trim();
     setWord(w);
     setError("");
@@ -418,12 +429,42 @@ export default function Popup() {
     }
   };
 
+  const follow = (next: string) => {
+    if (info && next !== lookedWord) {
+      setTrail(prev => [...prev.slice(-19), { word: lookedWord, info, pdf: pdfCleanup }]);
+      void lookup(next);
+    }
+  };
+  const back = () => {
+    const prev = trail[trail.length - 1];
+    if (!prev) return;
+    beginRequest(guardRef.current);
+    setCopied("");
+    setBusy(false);
+    setError("");
+    setTrail(trail.slice(0, -1));
+    lastLooked.current = prev.word;
+    setWord(prev.word);
+    setLookedWord(prev.word);
+    setInfo(prev.info);
+    setPdfCleanup(prev.pdf);
+  };
+  const stopPending = () => {
+    beginRequest(guardRef.current);
+    setCopied("");
+    setBusy(false);
+    setError("");
+  };
   const handleWordChange = (next: string) => {
+    stopPending();
+    if (busy || error) lastLooked.current = "";
     setWord(next);
     setPdfCleanup((prev) => syncCleanupStateForInput(prev, next));
   };
 
   const handleDraftChange = (next: string) => {
+    stopPending();
+    setShotResult(r => r && ({ ...r, error: null }));
     setDraft(next);
     setPdfCleanup((prev) => syncCleanupStateForInput(prev, next));
   };
@@ -463,6 +504,9 @@ export default function Popup() {
 
 
   const shotLoading = inShot && busy;
+  const edited = !busy && (inShot
+    ? !!shotResult?.text && draft.trim() !== shotResult.text.trim()
+    : !!info && word.trim() !== lookedWord.trim());
   // 词典类来源（本地 MDX / 有道 / 剑桥 / 欧路）统一走词典卡版式，整句源（DeepL / 必应）走原文框 + 译文框
   const isDict = !!info && isDictSource(info.source);
   const dictLabel = info ? info.source_label || sourceLabel(info.source) : "";
@@ -540,16 +584,14 @@ export default function Popup() {
       {/* 顶部 padding 区是隐形拖拽热区：按住可移动窗口；窗口边缘仍可拉伸 */}
       <div className={s.dragStrip} data-tauri-drag-region />
       <div className={s.wordHead}>
-        {/* 品牌独占标题行左侧；版本号留在设置 → 关于，弹窗里只留名字 */}
-        <div className={s.appTitle}>
-          <img src={logo} alt="" draggable={false} />
-          Wordpeek<span className="app-beta">beta</span>
+        <div className={s.context}>
+          {!inShot && trail.length > 0 && (
+            <button className="inline-action" onClick={back} title="返回上一词">← 返回</button>
+          )}
+          <span className={s.sourceBadge}>{inShot ? "截图翻译" : isDict ? dictLabel : "划词翻译"}</span>
         </div>
-        {!inShot && isDict && info && (
-          <div className={s.headActions}>
-            <span className={s.sourceBadge} title="当前词典来源">
-              {dictLabel}
-            </span>
+        <div className={s.headActions} onMouseDown={e => e.preventDefault()}>
+          {!inShot && isDict && info && !edited && <>
             {starButton}
             <button
               type="button"
@@ -560,17 +602,27 @@ export default function Popup() {
             >
               {copied === "translation" ? <CheckIcon /> : <CopyIcon />}
             </button>
-          </div>
-        )}
+          </>}
+          <button className={"icon-btn" + (pinned ? " ok" : "")}
+            title={pinned ? "取消固定" : "固定弹窗"} aria-label="固定弹窗" aria-pressed={pinned}
+            onClick={() => setPinned(!pinned)}>
+            <svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" fill={pinned ? "currentColor" : "none"}>
+              <path d="M15 3l6 6-3 1-4 4-1 5-8-8 5-1 4-4zM9 15l-6 6" />
+            </svg>
+          </button>
+          <button className="icon-btn" title="关闭 (Esc)" aria-label="关闭" onClick={hideAndReset}>
+            <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="1.5"><path d="M3 3l10 10M13 3L3 13" /></svg>
+          </button>
+        </div>
       </div>
 
       <div className="card-body" ref={bindBody}>
-      {error && <div className="error">{error}</div>}
 
       {/* 划词模式：词典源 → 经典排版「单词 + 音标」一行；句子源（整句/中译英）→ 保留原文框 */}
       {!inShot && isDict && info && (
         <div className="word-line">
           <input
+            aria-label="查询单词"
             className="word-big"
             value={word}
             spellCheck={false}
@@ -585,10 +637,10 @@ export default function Popup() {
               if (w && w !== lastLooked.current) lookup(w, { keepCleanup: true });
             }}
           />
-          <Phonetic word={info.word} usphone={info.usphone} ukphone={info.ukphone} />
+          {!edited && <Phonetic word={info.word} usphone={info.usphone} ukphone={info.ukphone} />}
         </div>
       )}
-      {!inShot && info && !isDict && (
+      {!inShot && !isDict && (
         <SourceBox
           value={word}
           onChange={handleWordChange}
@@ -600,6 +652,9 @@ export default function Popup() {
           }}
         />
       )}
+      {!inShot && error && <div className="error" role="alert">{error} <button
+        className="inline-action" disabled={!word.trim()} onClick={() => lookup(word.trim(), { keepCleanup: true })}>重试</button></div>}
+      {!inShot && edited && word.trim() && <div className="translation-note">按 Enter 更新释义</div>}
       {!inShot && (info || error) && (
         <PdfCleanupBar
           state={pdfCleanup}
@@ -607,11 +662,11 @@ export default function Popup() {
           onClosePreview={handleClosePdfPreview}
           onApply={handleApplyPdfCleanup}
           onRestore={handleRestorePdfOriginal}
-          disabled={mainLoading}
+          disabled={busy}
         />
       )}
 
-      {!inShot && info && info.exam_types.length > 0 && (
+      {!inShot && !edited && info && info.exam_types.length > 0 && (
         <div className={s.badges}>
           {info.exam_types.map((t) => (
             <span key={t} className={s.badge}>
@@ -627,8 +682,12 @@ export default function Popup() {
             <SourceBox
               value={draft}
               onChange={handleDraftChange}
-              rows={6}
-              onEnter={() => retranslate(draft)}
+              label="识别原文"
+              action={<div className="source-tools"><button disabled={!draft.trim()} onClick={() => doCopy("text", draft)}>
+                {copied === "text" ? "已复制" : "复制原文"}
+              </button></div>}
+              rows={2}
+              onEnter={() => !busy && retranslate(draft)}
             />
           )}
           {shotResult.text && (
@@ -646,11 +705,15 @@ export default function Popup() {
               to={shotTo}
               onPick={pickTo}
               onRun={() => retranslate(draft)}
+              disabled={!draft.trim()}
               busy={shotLoading}
             />
           )}
-          {shotResult.error && <div className="error">{shotResult.error}</div>}
-          {shotResult.info && (
+          {shotResult.error && <div className="error" role="alert">{shotResult.error}
+            {draft.trim() && <button className="inline-action" onClick={() => retranslate(draft)}>重试</button>}
+          </div>}
+          {edited && !shotResult.error && draft.trim() && <div className="translation-note">原文已修改，按 Enter 重新翻译</div>}
+          {!edited && shotResult.info && (
             <>
               <ContentBox
                 label={shotResult.info.source_label || sourceLabel(shotResult.info.source)}
@@ -678,7 +741,7 @@ export default function Popup() {
       )}
 
       {/* 划词模式：词典源展示本地 MDX HTML 或双解/例句/释义；句子源套 ContentBox 提供来源标签与一键复制 */}
-      {!inShot && info && (
+      {!inShot && !edited && info && (
         <>
           {!isDict ? (
             <ContentBox
@@ -690,7 +753,7 @@ export default function Popup() {
               <SenseList senses={info.senses} className={s.shotSenses} />
             </ContentBox>
           ) : (
-            <DictContent info={info} onJump={lookup} />
+            <DictContent info={info} onJump={follow} />
           )}
 
           <GlossaryHits
@@ -701,25 +764,27 @@ export default function Popup() {
           />
 
           {info.word_forms.length > 0 && (
-            <div className={s.section}>
-              <div className={s.sectionTitle}>词形变化</div>
+            <details className={s.section} key={lookedWord}>
+              <summary>词形变化 · {info.word_forms.length}</summary>
               <div className={s.wordForms}>
                 {info.word_forms.map((f, i) => (
                   <span key={i} className={s.wordForm}>
                     {f.name}{" "}
-                    <button type="button" className={s.linkBtn} onClick={() => lookup(f.value)}>
+                    <button type="button" className={s.linkBtn} onClick={() => follow(f.value)}>
                       {f.value}
                     </button>
                   </span>
                 ))}
               </div>
-            </div>
+            </details>
           )}
 
+          {info.synos.length > 0 && <details className={s.section} key={"syn-" + lookedWord}>
+          <summary>同义词</summary>
           {info.synos.map((g, i) => (
             <div key={i} className={s.section}>
               <div className={s.sectionTitle}>
-                同义词 {g.pos && <span className={s.posTag}>{g.pos}</span>} {g.tran}
+                {g.pos && <span className={s.posTag}>{g.pos}</span>} {g.tran}
               </div>
               <div className={s.synos}>
                 {g.words.map((w) => (
@@ -727,7 +792,7 @@ export default function Popup() {
                     key={w}
                     type="button"
                     className={s.syno}
-                    onClick={() => lookup(w)}
+                    onClick={() => follow(w)}
                   >
                     {w}
                   </button>
@@ -735,11 +800,10 @@ export default function Popup() {
               </div>
             </div>
           ))}
+          </details>}
         </>
       )}
-      {/* 翻译中遮罩：盖住 card-body，旧内容留在下面，结果回来才替换；
-          首查（句子/新词）无旧内容可垫，由 pad 撑起卡片高度 */}
-      <LoadingOverlay show={busy} pad={!info && !shotResult} />
+      <LoadingOverlay show={busy} />
 
       {/* 划词小释义卡：fixed 定位挂在视口上，不参与窗口自适应的 scrollHeight 测量 */}
       <DictPop

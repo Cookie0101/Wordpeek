@@ -104,20 +104,20 @@ export default function ScreenshotPage() {
     if (!dragging.current) return;
     setSel((s) => (s ? { ...s, x1: e.clientX, y1: e.clientY } : s));
   };
-  const onMouseUp = () => {
+  // 按「快照物理尺寸 / 视口 CSS 尺寸」换算物理像素：遮罩背景铺满 100%×100%，
+  // 混合 DPI 多屏（如主屏 150% + 副屏 100%）下比单一 devicePixelRatio 准确得多
+  const dpr = window.devicePixelRatio || 1;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const sx = snapSize.current && vw > 0 ? snapSize.current.w / vw : dpr;
+  const sy = snapSize.current && vh > 0 ? snapSize.current.h / vh : dpr;
+  const onMouseUp = (e: React.MouseEvent) => {
     if (!dragging.current || !sel) return;
     dragging.current = false;
-    const s = sel;
+    const s = { ...sel, x1: e.clientX, y1: e.clientY };
     sessionSeq.current++;
     setSel(null);
     setFrozen(""); // 会话结束，别把这一帧留到下一轮
-    // 按「快照物理尺寸 / 视口 CSS 尺寸」换算物理像素：遮罩背景铺满 100%×100%，
-    // 混合 DPI 多屏（如主屏 150% + 副屏 100%）下比单一 devicePixelRatio 准确得多
-    const dpr = window.devicePixelRatio || 1;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const sx = snapSize.current && vw > 0 ? snapSize.current.w / vw : dpr;
-    const sy = snapSize.current && vh > 0 ? snapSize.current.h / vh : dpr;
     const x = Math.round(Math.min(s.x0, s.x1) * sx);
     const y = Math.round(Math.min(s.y0, s.y1) * sy);
     const w = Math.round(Math.abs(s.x1 - s.x0) * sx);
@@ -139,6 +139,12 @@ export default function ScreenshotPage() {
       onMouseMove={onMouseMove}
       onMouseUp={onMouseUp}
     >
+      {sel && <div className={s.size} style={{
+        left: Math.max(6, Math.min(sel.x0, sel.x1, vw - 180)),
+        top: Math.max(4, Math.min(sel.y0, sel.y1) - 32),
+      }}>
+        {Math.round(Math.abs(sel.x1 - sel.x0) * sx)} × {Math.round(Math.abs(sel.y1 - sel.y0) * sy)}　Esc 取消
+      </div>}
       {sel ? (
         <div
           className={s.selection}

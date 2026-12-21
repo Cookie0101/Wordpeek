@@ -35,8 +35,11 @@ export function useCardDismiss(opts: {
   /** 卡片根节点：卡片外的点击由 DOM onDocMouseDown 判定 */
   cardRef: React.RefObject<HTMLDivElement | null>;
   /** 收起动作：组件负责清空会话状态（hideAndReset） */
+  pinned: boolean;
   onDismiss: () => void;
 }) {
+  const pinnedRef = useRef(opts.pinned);
+  pinnedRef.current = opts.pinned;
   const onDismissRef = useRef(opts.onDismiss);
   onDismissRef.current = opts.onDismiss;
   // show 后启动收起轮询的入口（startHideCheck 定义在 effect 闭包内，经 ref 暴露）
@@ -66,6 +69,7 @@ export function useCardDismiss(opts: {
 
     // 收起判定：事实逐项收集（IPC 失败一律按「事实未知，不收」处理，下一轮补上）
     const maybeHide = async () => {
+      if (pinnedRef.current) return;
       const shownAt = shownAtRef.current;
       let focused: boolean;
       try {
@@ -134,6 +138,7 @@ export function useCardDismiss(opts: {
     // 收起 = 停轮询 + 执行组件的清状态动作（原版 hideAndReset 就以 stopHideCheck 开头；
     // 不停的话藏起后每 300ms 空转一轮，还可能误清新划词刚立起的会话）
     const dismiss = () => {
+      if (pinnedRef.current) return;
       stopHideCheck();
       onDismissRef.current();
     };

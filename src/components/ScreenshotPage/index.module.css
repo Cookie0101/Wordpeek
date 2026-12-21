@@ -20,3 +20,16 @@
   background: rgba(0, 0, 0, 0.35);
   box-shadow: none;
 }
+
+.size {
+  position: absolute;
+  z-index: 1;
+  background: rgb(23 24 28 / 90%);
+  border: 1px solid #ffffff33;
+  border-radius: 6px;
+  color: white;
+  padding: 4px 9px;
+  font: 12px/1.4 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}

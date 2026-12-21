@@ -253,12 +253,11 @@ fn show_overlay(app: &AppHandle) {
 }
 
 /// 截图结果 payload：ctx 里带 sel/virtual/mouse/work 四组坐标（物理像素）供前端把卡片弹到框选位置附近；
-/// 四个分支只差 ok/text/rawText/info/error，其余字段统一在这里拼，避免各分支手抄三遍
+/// 这里仅交付 OCR 结果，主窗口接收后按当前草稿发起翻译。
 fn shot_payload(
     ok: bool,
     text: Option<String>,
     raw_text: Option<String>,
-    info: Option<translate::WordInfo>,
     error: Option<String>,
     ctx: &serde_json::Value,
 ) -> serde_json::Value {
@@ -267,7 +266,7 @@ fn shot_payload(
         "ok": ok,
         "text": text,
         "rawText": raw_text,
-        "info": info,
+        "info": null,
         "error": error,
         "sel": ctx["sel"],
         "virtual": ctx["virtual"],
@@ -276,7 +275,7 @@ fn shot_payload(
     })
 }
 
-/// 前端框选完成：裁剪选区 → OCR → 翻译，结果发回主窗口弹卡片
+/// 前端框选完成：裁剪选区，OCR 完成即发回主窗口。
 #[tauri::command]
 pub(crate) fn screenshot_finish(app: AppHandle, x: i32, y: i32, w: i32, h: i32) -> Result<(), String> {
     // 会话随本次 finish 结束，热键互斥标志在这里才释放（任何提前 return 也走 Drop）
@@ -310,7 +309,7 @@ pub(crate) fn screenshot_finish(app: AppHandle, x: i32, y: i32, w: i32, h: i32) 
     let png = crate::capture::encode_png(&cropped, rect.w, rect.h)?;
     drop(session); // 后续流程不再需要会话锁
 
-    // OCR/翻译耗时且走网络，放后台线程避免阻塞命令；结果发主窗口弹卡片
+    // OCR 放后台线程避免阻塞命令；结果发主窗口弹卡片
     std::thread::spawn(move || {
         let ocr_lang = app
             .state::<parking_lot::Mutex<translate::AppConfig>>()
@@ -333,7 +332,6 @@ pub(crate) fn screenshot_finish(app: AppHandle, x: i32, y: i32, w: i32, h: i32) 
                         false,
                         None,
                         None,
-                        None,
                         Some("未识别到文字，请框选包含文字的区域".into()),
                         &ctx,
                     ),
@@ -341,27 +339,12 @@ pub(crate) fn screenshot_finish(app: AppHandle, x: i32, y: i32, w: i32, h: i32) 
                         let raw_text = crate::selection::normalize::raw_text_for_restore(
                             &raw, &cleaned, &text,
                         );
-                        // 翻译（主源→降级；整句需百度 key，错误信息会引导）
-                        let cfg = app
-                            .state::<parking_lot::Mutex<translate::AppConfig>>()
-                            .lock()
-                            .clone();
-                        // OCR 文本中英不定：按内容自动检测目标语言
-                        let to = translate::detect_to(&text);
-                        match tauri::async_runtime::block_on(crate::translate::translate_text(
-                            &cfg, &text, to,
-                        )) {
-                            Ok(info) => {
-                                // 与划词/输入翻译一致：按当前启用的术语表标注命中，保留原始译文
-                                let info = crate::glossary::annotate_with_active(&text, info);
-                                shot_payload(true, Some(text), raw_text, Some(info), None, &ctx)
-                            }
-                            Err(e) => shot_payload(true, Some(text), raw_text, None, Some(e), &ctx),
-                        }
+                        // 先交付 OCR 原文，前端沿用重译命令，编辑或关窗即可作废旧结果。
+                        shot_payload(true, Some(text), raw_text, None, &ctx)
                     }
                 }
             }
-            Err(e) => shot_payload(false, None, None, None, Some(e), &ctx),
+            Err(e) => shot_payload(false, None, None, Some(e), &ctx),
         };
         if SHOT_ID.load(Ordering::SeqCst) == id {
             let _ = app.emit_to("main", "screenshot-result", payload);
@@ -392,4 +375,20 @@ pub(crate) fn screenshot_cancel(app: AppHandle) {
         show_window(&app, "main", main_was_visible);
     }
     println!("[screenshot] cancelled");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ocr_event_carries_original_text_and_id_before_translation() {
+        let ctx = serde_json::json!({ "shotId": 42 });
+        let result = shot_payload(true, Some("hello".into()), Some("hel-\nlo".into()), None, &ctx);
+        assert_eq!(result["shotId"], 42);
+        assert_eq!(result["text"], "hello");
+        assert_eq!(result["rawText"], "hel-\nlo");
+        assert!(result["info"].is_null());
+        assert!(result["error"].is_null());
+    }
 }

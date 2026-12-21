@@ -36,7 +36,7 @@
   pointer-events: auto;
 }
 /* 顶部拖拽热区：覆盖卡片内「上边框 1px + 上 padding 16px + 标题行 24px」，共 41px，
-   隐形但鼠标移入变移动光标；从品牌字上也能按住拖动。
+   隐形但鼠标移入变移动光标；从来源标签上也能按住拖动。
    卡片已贴窗口边缘，热区从 0 开始，贴着卡片边框走。
    fixed 钉在窗口顶部，内容滚动时热区不会跟着跑 */
 .dragStrip {
@@ -51,25 +51,18 @@
   cursor: move;
 }
 
-/* 品牌（划词卡片左上的唯一标识；版本号在设置 → 关于）。
-   带应用图标，卡面才像成品而不是一块灰底 */
-.appTitle {
-  flex-shrink: 0;
+.context {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 6px;
   font-size: var(--t-small);
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color: var(--ink-2);
 }
-.appTitle img {
-  width: 14px;
-  height: 14px;
-  border-radius: 4px;
-  flex-shrink: 0;
-}
-
+.context button { pointer-events: auto; flex-shrink: 0; }
+.context .sourceBadge { background: var(--accent-wash); color: var(--accent); border-radius: 5px; }
+.section summary { cursor: pointer; color: var(--ink-2); font-size: var(--t-small); }
+.section summary:hover { color: var(--accent); }
+.section[open] > summary { margin-bottom: 8px; }
 .badges {
   margin-top: 6px;
 }
