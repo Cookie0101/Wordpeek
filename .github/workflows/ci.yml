@@ -55,7 +55,9 @@ jobs:
         run: npm test
 
   macos:
-    runs-on: macos-latest
+    # GitHub 托管的 macOS arm64 runner（macos-latest / macos-26-arm64）容量紧张易排队 15 分钟取消；
+    # CI 只做编译与测试检查（不产出 arm64 dmg），改用 macos-15-intel（支持至 2027-11）避开 arm64 排队。
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 

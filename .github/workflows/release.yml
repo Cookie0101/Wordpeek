@@ -1,4 +1,5 @@
 # 自动发版：推送 v* 标签时构建、签名并发布 GitHub Release。
+# 也支持在 Actions 页面手动触发（workflow_dispatch），单独为已有标签补建/补传 macOS dmg。
 # 需要的 secrets：
 #   TAURI_SIGNING_PRIVATE_KEY — 更新包签名私钥（本地 ~/.tauri/wordpeek.key）
 # 发版流程：git tag vX.Y.Z && git push origin vX.Y.Z
@@ -8,9 +9,25 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "补建已有标签的 macOS dmg（例如 v2.10.0）"
+        required: true
+        type: string
+      macos_runner:
+        description: "macOS Runner 标签（默认用 Intel 交叉编译避开 arm64 排队）"
+        required: false
+        default: "macos-15-intel"
+        type: choice
+        options:
+          - macos-15-intel
+          - macos-15
+          - macos-latest
 
 jobs:
   build:
+    if: github.event_name == 'push'
     runs-on: windows-latest
     permissions:
       contents: write # 创建 Release 并上传附件
@@ -77,18 +94,22 @@ jobs:
           cp src-tauri/target/release/wordpeek.exe "$FILE"
           gh release upload "$GITHUB_REF_NAME" "$FILE" --clobber
 
-  # macOS 版：只出 dmg，挂到同一个 Release。
+  # macOS 版：只出 Apple Silicon (aarch64) dmg，挂到同一个 Release。
   # 不做更新包（createUpdaterArtifacts=false，见 tauri.macos.conf.json）——
   # macOS 自动更新要求 app 已签名+公证，未签名包更新后会被 Gatekeeper 拦。
   build-macos:
     needs: build # 等 Windows job 建好 Release，避免两个 job 抢着创建
-    # 明确要 Apple Silicon：产物是 aarch64 dmg（macos-latest 可能随 GitHub 调整架构）
-    # macos-14 于 2026-11-02 退役（brownout 直接把 job 取消），改用 macos-latest
-    runs-on: macos-latest
+    # workflow_dispatch 仅补建/补传 macOS dmg（此时 build 被 skipped，需 !cancelled() 放行）
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.build.result == 'success') }}
+    # GitHub 托管的 macOS arm64 runner（macos-latest / macos-26-arm64）容量紧张易排队 15 分钟取消；
+    # 默认改用 macos-15-intel（支持至 2027-11）显式交叉编译 aarch64-apple-darwin，产物仍为 Apple Silicon dmg。
+    runs-on: ${{ inputs.macos_runner || 'macos-15-intel' }}
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
 
       - uses: actions/setup-node@v4
         with:
@@ -96,25 +117,39 @@ jobs:
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
 
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          prefix-key: aarch64-apple-darwin
 
       - name: Install frontend dependencies
         run: npm ci
 
       # tauri.macos.conf.json 会被自动合并：targets=app+dmg、icon.icns、不产出更新签名。
+      # 显式指定 --target aarch64-apple-darwin，确保在 Intel runner 上也产出 Apple Silicon 包。
       # dmg 步骤（hdiutil）偶发失败，重试一次只重建 dmg。
       - name: Build dmg
-        run: npm run tauri build || npm run tauri build -- --bundles dmg
+        run: |
+          npm run tauri -- build --target aarch64-apple-darwin || \
+            npm run tauri -- build --target aarch64-apple-darwin --bundles dmg
 
-      # 回归护栏：bundle 没签名/seal 不完整时，下载后的副本会被 Gatekeeper 判为
-      # 「已被修改或已损坏」且右键打开也无效（详见 tauri.macos.conf.json 里 signingIdentity）
-      - name: Verify code signature
-        run: codesign --verify --deep --strict src-tauri/target/release/bundle/macos/Wordpeek.app
+      # 回归护栏：
+      # 1. 确认二进制架构为 arm64（避免交叉编译失效误出 x86_64 包）
+      # 2. bundle 没签名/seal 不完整时，下载后的副本会被 Gatekeeper 判为
+      #    「已被修改或已损坏」且右键打开也无效（详见 tauri.macos.conf.json 里 signingIdentity）
+      - name: Verify architecture and code signature
+        run: |
+          APP="src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Wordpeek.app"
+          ARCHS=$(lipo -archs "$APP/Contents/MacOS/wordpeek")
+          echo "Binary archs: $ARCHS"
+          test "$ARCHS" = "arm64"
+          codesign --verify --deep --strict "$APP"
 
       - name: Upload dmg
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "$GITHUB_REF_NAME" src-tauri/target/release/bundle/dmg/*.dmg --clobber
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: gh release upload "$RELEASE_TAG" src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg --clobber
