@@ -339,18 +339,7 @@
   box-shadow: var(--shadow-btn);
 }
 
-/* ===== 翻译源列表：一行一个源，行首拖拽排序、行尾开关 ===== */
-.dragHandle {
-  width: 14px;
-  flex: 0 0 14px;
-  color: var(--ink-3);
-  cursor: grab;
-  user-select: none; /* 拖拽时别选中文本 */
-}
-/* 未启用的源不可拖（拖进列表会被动启用） */
-.accItem.off .dragHandle {
-  cursor: default;
-}
+/* ===== 翻译源列表：一行一个源，行首精致手柄 + 整行可拖动排序、行尾开关 ===== */
 
 /* 源配置手风琴：一个描边圆角盒子里装几行源，行间细线分隔 */
 .accList {
@@ -408,8 +397,7 @@
 .accStatic {
   cursor: default;
 }
-.accItem.off .accTitle,
-.accItem.off .dragHandle {
+.accItem.off .accTitle {
   color: var(--ink-3);
 }
 .accChevronBtn {
@@ -850,7 +838,7 @@
   overflow-y: auto;
   scrollbar-width: thin;
   box-sizing: border-box;
-  padding: 12px 4px 6px 1px;
+  padding: 12px 6px 10px 6px;
   margin-top: 0;
   margin-bottom: 0;
 }
@@ -888,15 +876,93 @@
 .noMatch { font-size: 12px; color: var(--ink-3); text-align: center; }
 .grip {
   flex: 0 0 22px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  border-radius: 5px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-xs);
+  color: var(--ink-3);
+  opacity: 0.36;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  transition:
+    opacity var(--dur) var(--ease),
+    color var(--dur) var(--ease),
+    background-color var(--dur) var(--ease);
+}
+.dictRow:hover .grip,
+.grip:hover,
+.grip:focus-visible {
+  opacity: 1;
+  color: var(--ink-2);
+}
+.grip:hover,
+.grip:focus-visible {
+  background: var(--wash-hover);
+}
+.grip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.grip[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.2;
+}
+.grip:active {
+  cursor: grabbing;
+}
+
+.dictRow[data-sort-handle-area] {
   cursor: grab;
 }
-.grip:hover, .grip:focus-visible { background: var(--paper-raised); }
-.grip:focus-visible { outline: 2px solid var(--ink); }
-.grip[aria-disabled="true"] { cursor: default; opacity: .4; }
-.grip::before { content: ""; width: 10px; height: 16px; background: radial-gradient(circle, var(--ink-3) 1px, transparent 1.4px) 0 0 / 5px 5px; }
-.grip:active { cursor: grabbing; }
-.dropTarget { box-shadow: inset 0 0 0 2px var(--accent); background: var(--accent-wash); }
+.dictRow[data-sort-handle-area] :is(input, select, textarea, button, label) {
+  cursor: pointer;
+}
+.dictRow[data-sort-handle-area] input[type="text"] {
+  cursor: text;
+}
+
+.sortListDragging {
+  overflow: visible;
+  background: var(--wash);
+}
+.sortListDragging .dictRow:hover {
+  background: transparent;
+}
+.sortItem {
+  position: relative;
+  background: var(--paper);
+  will-change: transform;
+  transition:
+    transform 190ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 160ms var(--ease),
+    background-color 160ms var(--ease);
+}
+.sortItemDragging {
+  z-index: 10;
+  transition:
+    box-shadow 160ms var(--ease),
+    background-color 160ms var(--ease);
+  background: var(--paper-raised);
+  border-radius: var(--r-sm);
+  border-top-color: transparent !important;
+  box-shadow:
+    0 0 0 1.5px var(--accent-line),
+    var(--shadow-pop);
+  cursor: grabbing;
+}
+.sortItemDragging .dictRow,
+.sortItemDragging .grip {
+  cursor: grabbing;
+}
+.sortItemDragging .grip {
+  opacity: 1;
+  color: var(--accent);
+  background: var(--accent-wash);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sortItem {
+    transition: none;
+  }
+}

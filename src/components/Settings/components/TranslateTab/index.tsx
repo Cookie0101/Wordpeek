@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { type ConfigForm } from "../../../../hooks/useConfigForm";
+import { usePointerSort } from "../../../../hooks/usePointerSort";
 import { testCustomDeepl, testNiutrans } from "../../../../lib/config";
 import {
   DICT_MODE_OPTIONS,
@@ -33,16 +34,44 @@ function shortHost(endpoint: string): string {
 
 function SortGrip({ disabled }: { disabled: boolean }) {
   return (
-    <span className={s.grip} draggable={!disabled} tabIndex={disabled ? -1 : 0}
-      role="group" aria-label="按上下方向键调整查询优先级" aria-keyshortcuts="ArrowUp ArrowDown" aria-disabled={disabled}
-      title="拖动排序，或聚焦后按上下方向键" />
+    <span
+      className={s.grip}
+      data-sort-grip=""
+      tabIndex={disabled ? -1 : 0}
+      role="button"
+      aria-label="拖动排序，或按上下方向键调整查询优先级"
+      aria-keyshortcuts="ArrowUp ArrowDown"
+      aria-disabled={disabled}
+      title="拖动排序，或聚焦后按上下方向键"
+    >
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+        <path
+          d="M3 5h8M3 9h8"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+        />
+      </svg>
+    </span>
   );
+}
+
+interface SortRowVisual {
+  sorting: boolean;
+  dragging: boolean;
+  style: CSSProperties | undefined;
+}
+
+function sortItemClass(base: string, visual: SortRowVisual): string {
+  if (!visual.sorting) return base;
+  return `${base} ${s.sortItem}${visual.dragging ? ` ${s.sortItemDragging}` : ""}`;
 }
 
 function MdxRow({
   dict,
   total,
   disabled,
+  sortVisual,
   onRename,
   onToggle,
   onRemove,
@@ -50,6 +79,7 @@ function MdxRow({
   dict: MdxDictConfig;
   total: number;
   disabled: boolean;
+  sortVisual: SortRowVisual;
   onRename: (id: string, name: string) => void;
   onToggle: (id: string, enabled: boolean) => void;
   onRemove: (id: string) => void;
@@ -71,8 +101,11 @@ function MdxRow({
   };
 
   return (
-    <div className={`${s.accItem}${dict.enabled ? "" : ` ${s.off}`}`}>
-      <div className={s.dictRow}>
+    <div
+      className={sortItemClass(`${s.accItem}${dict.enabled ? "" : ` ${s.off}`}`, sortVisual)}
+      style={sortVisual.style}
+    >
+      <div className={s.dictRow} data-sort-handle-area={total > 1 ? "" : undefined}>
         {total > 1 && <SortGrip disabled={disabled} />}
         <div className={s.dictInfo}>
           <input
@@ -110,6 +143,7 @@ function MdxRow({
         <button
           type="button"
           className={s.removeBtn}
+          data-no-drag=""
           disabled={disabled}
           title="从列表移除此词典（不删除原文件）"
           aria-label="移除词典"
@@ -126,12 +160,14 @@ function NiutransRow({
   config,
   open,
   disabled,
+  sortVisual,
   onToggleOpen,
   onSave,
 }: {
   config: NiutransConfig;
   open: boolean;
   disabled: boolean;
+  sortVisual: SortRowVisual;
   onToggleOpen: () => void;
   onSave: (next: NiutransConfig, notice?: string) => Promise<boolean>;
 }) {
@@ -195,8 +231,11 @@ function NiutransRow({
   };
 
   return (
-    <div className={`${s.accItem}${isActive ? "" : ` ${s.off}`}`}>
-      <div className={s.dictRow}>
+    <div
+      className={sortItemClass(`${s.accItem}${isActive ? "" : ` ${s.off}`}`, sortVisual)}
+      style={sortVisual.style}
+    >
+      <div className={s.dictRow} data-sort-handle-area="">
         <SortGrip disabled={disabled} />
         <button type="button" className={s.sentenceHeadBtn} onClick={onToggleOpen}>
           <div className={s.dictName}>
@@ -284,6 +323,7 @@ function CustomDeeplRow({
   item,
   open,
   disabled,
+  sortVisual,
   onToggleOpen,
   onSave,
   onRemove,
@@ -291,6 +331,7 @@ function CustomDeeplRow({
   item: CustomDeeplConfig;
   open: boolean;
   disabled: boolean;
+  sortVisual: SortRowVisual;
   onToggleOpen: () => void;
   onSave: (next: CustomDeeplConfig, notice?: string) => Promise<boolean>;
   onRemove: () => void;
@@ -390,8 +431,11 @@ function CustomDeeplRow({
   };
 
   return (
-    <div className={`${s.accItem}${isActive ? "" : ` ${s.off}`}`}>
-      <div className={s.dictRow}>
+    <div
+      className={sortItemClass(`${s.accItem}${isActive ? "" : ` ${s.off}`}`, sortVisual)}
+      style={sortVisual.style}
+    >
+      <div className={s.dictRow} data-sort-handle-area="">
         <SortGrip disabled={disabled} />
         <button type="button" className={s.sentenceHeadBtn} onClick={onToggleOpen}>
           <div className={s.dictName}>
@@ -413,6 +457,7 @@ function CustomDeeplRow({
         <button
           type="button"
           className={s.removeBtn}
+          data-no-drag=""
           disabled={disabled}
           title="删除此自定义渠道"
           aria-label="删除此自定义渠道"
@@ -505,57 +550,7 @@ function CustomDeeplRow({
 /** 「翻译源」页：本地离线 MDX 词典 + 内置单词词典（在线/离线缓存双模式）+ 句子与长文翻译（支持小牛与自建 DeepL/DeepLX） */
 export default function TranslateTab({ f, jump }: { f: ConfigForm; jump?: { tab: number } }) {
   useEffect(() => { if (jump) setTab(jump.tab); }, [jump]);
-  const drag = useRef<{ list: HTMLElement; index: number; target?: HTMLElement } | null>(null);
-  const stopDrag = () => {
-    drag.current?.target?.classList.remove(s.dropTarget);
-    drag.current = null;
-  };
-  // 拖动和键盘排序使用同一条持久化路径。固定兜底源没有手柄。
-  const sortable = (move: (index: number, delta: number) => void) => {
-    const row = (e: DragEvent<HTMLElement>) => {
-      const item = (e.target as HTMLElement).closest<HTMLElement>("." + s.accItem);
-      return item?.parentElement === e.currentTarget && item.querySelector("." + s.grip) ? item : null;
-    };
-    return {
-      onKeyDown(e: KeyboardEvent<HTMLElement>) {
-        const grip = e.target as HTMLElement;
-        if (f.loadFailed || !grip.classList.contains(s.grip)) return;
-        if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-        const item = grip.closest<HTMLElement>("." + s.accItem);
-        if (!item || item.parentElement !== e.currentTarget) return;
-        e.preventDefault();
-        move(Array.from(e.currentTarget.children).indexOf(item), e.key === "ArrowUp" ? -1 : 1);
-      },
-      onDragStart(e: DragEvent<HTMLElement>) {
-        const item = row(e);
-        if (!item || f.loadFailed || !(e.target as HTMLElement).closest("." + s.grip)) return;
-        const index = Array.from(e.currentTarget.children).indexOf(item);
-        drag.current = { list: e.currentTarget, index };
-        e.dataTransfer.effectAllowed = "move";
-        e.dataTransfer.setData("text/plain", String(index));
-      },
-      onDragOver(e: DragEvent<HTMLElement>) {
-        const from = drag.current;
-        if (!from || from.list !== e.currentTarget) return;
-        const item = row(e);
-        from.target?.classList.remove(s.dropTarget);
-        if (!item) return;
-        e.preventDefault();
-        from.target = item;
-        item.classList.add(s.dropTarget);
-      },
-      onDrop(e: DragEvent<HTMLElement>) {
-        const from = drag.current;
-        const item = row(e);
-        stopDrag();
-        if (!item || !from || from.list !== e.currentTarget) return;
-        e.preventDefault();
-        const delta = Array.from(e.currentTarget.children).indexOf(item) - from.index;
-        if (delta) move(from.index, delta);
-      },
-      onDragEnd: stopDrag,
-    };
-  };
+  const { bindList, isListDragging, getItemProps } = usePointerSort();
   const [tab, setTab] = useState(0);
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
 
@@ -589,18 +584,22 @@ export default function TranslateTab({ f, jump }: { f: ConfigForm; jump?: { tab:
           {f.importingMdx ? "读取中…" : "+ 导入 .mdx"}
         </button>
       </div>
-      <div className={s.accList} {...sortable((i, delta) => f.moveMdx(f.mdxDicts[i].id, delta))}>
+      <div
+        className={`${s.accList}${isListDragging("mdx") ? ` ${s.sortListDragging}` : ""}`}
+        {...bindList("mdx", f.mdxDicts.length, f.loadFailed, (i, delta) => f.moveMdx(f.mdxDicts[i].id, delta))}
+      >
         {f.mdxDicts.length === 0 ? (
           <div className={s.emptyMdx}>
             尚未导入本地词典。支持导入牛津、剑桥、朗文等 MDict (<code>.mdx</code>) 词典文件，完全离线秒查，支持自由重命名与排序。
           </div>
         ) : (
-          f.mdxDicts.map((dict) => (
+          f.mdxDicts.map((dict, idx) => (
             <MdxRow
               key={dict.id}
               dict={dict}
               total={f.mdxDicts.length}
               disabled={f.loadFailed}
+              sortVisual={getItemProps("mdx", idx)}
               onRename={f.renameMdx}
               onToggle={f.toggleMdx}
               onRemove={f.removeMdx}
@@ -612,13 +611,21 @@ export default function TranslateTab({ f, jump }: { f: ConfigForm; jump?: { tab:
       </section>
       <section className={s.sourcePanel} hidden={tab !== 0}>
       <p className={s.sectionHint}>先查本地词典，再按以下顺序查词。未命中时转为句子翻译。</p>
-      <div className={s.accList} {...sortable((i, delta) => f.moveDictSource(f.dictSources[i].id, delta))}>
-        {f.dictSources.map((ds) => {
+      <div
+        className={`${s.accList}${isListDragging("dict") ? ` ${s.sortListDragging}` : ""}`}
+        {...bindList("dict", f.dictSources.length, f.loadFailed, (i, delta) => f.moveDictSource(f.dictSources[i].id, delta))}
+      >
+        {f.dictSources.map((ds, idx) => {
           const count = f.cacheStats[ds.id] ?? 0;
           const isOff = ds.mode === "off";
+          const sortVisual = getItemProps("dict", idx);
           return (
-            <div key={ds.id} className={`${s.accItem}${isOff ? ` ${s.off}` : ""}`}>
-              <div className={s.dictRow}>
+            <div
+              key={ds.id}
+              className={sortItemClass(`${s.accItem}${isOff ? ` ${s.off}` : ""}`, sortVisual)}
+              style={sortVisual.style}
+            >
+              <div className={s.dictRow} data-sort-handle-area="">
                 <SortGrip disabled={f.loadFailed} />
                 <div className={s.dictInfo}>
                   <div className={s.dictName}>{SOURCE_LABELS[ds.id] ?? ds.id}</div>
@@ -630,6 +637,7 @@ export default function TranslateTab({ f, jump }: { f: ConfigForm; jump?: { tab:
                       <button
                         type="button"
                         className={s.clearCacheBtn}
+                        data-no-drag=""
                         disabled={f.loadFailed}
                         title="清空该词典的本地离线缓存"
                         onClick={() => f.clearCache(ds.id)}
@@ -674,8 +682,12 @@ export default function TranslateTab({ f, jump }: { f: ConfigForm; jump?: { tab:
           + 添加自建 DeepL
         </button>
       </div>
-      <div className={s.accList} {...sortable((i, delta) => f.moveSentenceSource(f.sentenceOrder[i], delta))}>
-        {f.sentenceOrder.map((key) => {
+      <div
+        className={`${s.accList}${isListDragging("sentence") ? ` ${s.sortListDragging}` : ""}`}
+        {...bindList("sentence", f.sentenceOrder.length, f.loadFailed, (i, delta) => f.moveSentenceSource(f.sentenceOrder[i], delta))}
+      >
+        {f.sentenceOrder.map((key, idx) => {
+          const sortVisual = getItemProps("sentence", idx);
           if (key === "niutrans") {
             return (
               <NiutransRow
@@ -683,6 +695,7 @@ export default function TranslateTab({ f, jump }: { f: ConfigForm; jump?: { tab:
                 config={f.niutrans}
                 open={expandedKey === "niutrans"}
                 disabled={f.loadFailed}
+                sortVisual={sortVisual}
                 onToggleOpen={() => toggleExpand("niutrans")}
                 onSave={f.updateNiutrans}
               />
@@ -699,6 +712,7 @@ export default function TranslateTab({ f, jump }: { f: ConfigForm; jump?: { tab:
                 item={item}
                 open={expandedKey === key}
                 disabled={f.loadFailed}
+                sortVisual={sortVisual}
                 onToggleOpen={() => toggleExpand(key)}
                 onSave={f.updateCustomDeepl}
                 onRemove={() => {
@@ -712,8 +726,12 @@ export default function TranslateTab({ f, jump }: { f: ConfigForm; jump?: { tab:
           if (key === "deepl") {
             const on = f.sources.includes("deepl");
             return (
-              <div key="deepl" className={`${s.accItem}${on ? "" : ` ${s.off}`}`}>
-                <div className={s.dictRow}>
+              <div
+                key="deepl"
+                className={sortItemClass(`${s.accItem}${on ? "" : ` ${s.off}`}`, sortVisual)}
+                style={sortVisual.style}
+              >
+                <div className={s.dictRow} data-sort-handle-area="">
                   <SortGrip disabled={f.loadFailed} />
                   <div className={s.dictInfo}>
                     <div className={s.dictName}>{SOURCE_LABELS.deepl}</div>
