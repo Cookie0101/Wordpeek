@@ -439,3 +439,10 @@
   font-size: var(--t-small);
   line-height: 1.45;
 }
+
+.wrap { min-height: 0; flex: 1 1 auto !important; }
+.wrap > :not(.list) { flex-shrink: 0; }
+.wrap .list { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.searchRow, .historyToggle { display: flex; gap: 10px; align-items: center; }
+.historyToggle { font-size: var(--t-small); color: var(--ink-2); }
+.searchRow .searchWrap { flex: 1; min-width: 0; }

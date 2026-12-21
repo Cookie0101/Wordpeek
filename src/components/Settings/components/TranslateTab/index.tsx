@@ -209,8 +209,9 @@ function NiutransRow({
     setTesting(true);
     setTestMsg(null);
     try {
+      const started = performance.now();
       const msg = await testNiutrans(trimmed);
-      setTestMsg({ ok: true, text: msg });
+      setTestMsg({ ok: true, text: msg + " · " + Math.round(performance.now() - started) + " ms" });
     } catch (err) {
       setTestMsg({ ok: false, text: String(err) });
     } finally {
@@ -430,8 +431,9 @@ function CustomDeeplRow({
     setTesting(true);
     setTestMsg(null);
     try {
+      const started = performance.now();
       const msg = await testCustomDeepl(ep, token.trim());
-      setTestMsg({ ok: true, text: msg });
+      setTestMsg({ ok: true, text: msg + " · " + Math.round(performance.now() - started) + " ms" });
     } catch (err) {
       setTestMsg({ ok: false, text: String(err) });
     } finally {
@@ -575,6 +577,7 @@ function CustomDeeplRow({
 
 /** 「翻译源」页：本地离线 MDX 词典 + 内置单词词典（在线/离线缓存双模式）+ 句子与长文翻译（支持小牛与自建 DeepL/DeepLX） */
 export default function TranslateTab({ f }: { f: ConfigForm }) {
+  const [tab, setTab] = useState(0);
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
 
   const toggleExpand = (key: string) => {
@@ -588,10 +591,14 @@ export default function TranslateTab({ f }: { f: ConfigForm }) {
 
   return (
     <>
-      <p className={s.sectionHint}>
-        查单词优先走本地离线词典（&lt;1ms），未命中再按顺序查内置词典；整句、长文与中译英按下方句子源优先级依次尝试，失败自动降级到必应。
-      </p>
+      <div className={s.tabs} role="group" aria-label="翻译源分类">
+        {["单词词典", "句子翻译", "本地词典"].map((label, i) =>
+          <button key={label} aria-pressed={tab === i} onClick={() => setTab(i)}>{label}</button>
+        )}
+      </div>
 
+      {/* 保持已展开渠道挂载，切换分类不会丢失尚未保存的密钥和地址。 */}
+      <section className={s.sourcePanel} hidden={tab !== 2}>
       <div className={s.groupHeader}>
         <span className={s.groupTitle}>本地离线词典（MDX）</span>
         <button
@@ -625,9 +632,9 @@ export default function TranslateTab({ f }: { f: ConfigForm }) {
         )}
       </div>
 
-      <div className={s.groupTitle} style={{ marginTop: 14 }}>
-        单词词典（在线 / 离线缓存）
-      </div>
+      </section>
+      <section className={s.sourcePanel} hidden={tab !== 0}>
+      <p className={s.sectionHint}>先查本地词典，再按以下顺序查词。未命中时转为句子翻译。</p>
       <div className={s.accList}>
         {f.dictSources.map((ds, idx) => {
           const count = f.cacheStats[ds.id] ?? 0;
@@ -695,11 +702,13 @@ export default function TranslateTab({ f }: { f: ConfigForm }) {
         })}
       </div>
       <div className={s.dictLegend}>
-        离线优先：先查本地缓存（&lt;0.1ms），未命中再联网并自动缓存；仅离线：完全不联网。
+        “仅离线”只限制当前词典。其他词典或句子翻译仍可能联网。
       </div>
 
-      <div className={s.groupHeader} style={{ marginTop: 14 }}>
-        <span className={s.groupTitle}>句子与长文翻译（英 ↔ 中）</span>
+      </section>
+      <section className={s.sourcePanel} hidden={tab !== 1}>
+      <div className={s.groupHeader}>
+        <span className={s.groupTitle}>从上到下依次尝试</span>
         <button
           type="button"
           className={s.saveBtn}
@@ -811,6 +820,7 @@ export default function TranslateTab({ f }: { f: ConfigForm }) {
         </div>
       </div>
 
+      </section>
       {(f.saveError || f.dictNotice || f.saved) && (
         <div className={s.translateStatus}>
           {f.saveError ? (

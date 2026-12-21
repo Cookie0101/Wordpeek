@@ -8,6 +8,7 @@ import s from "../../index.module.css";
 /** 「快捷键」页：分组展示划词触发（含轻提示开关）与更多翻译方式；
  *  点击右侧按键即刻录制（期间暂停全局热键防误触），录完自动检重并即时生效 */
 export default function HotkeyTab({ f }: { f: ConfigForm }) {
+  const [system, setSystem] = useState(false);
   const [activeId, setActiveId] = useState<HotkeyField | null>(null);
   const [recordError, setRecordError] = useState("");
   // 记录后端热键是否已被暂停：保存成功时 save_settings 已重新注册，只需在取消或卸载时恢复
@@ -76,30 +77,18 @@ export default function HotkeyTab({ f }: { f: ConfigForm }) {
         </div>
       )}
 
+      <div className={s.tabs} role="group" aria-label="常规设置分类">
+        <button aria-pressed={!system} onClick={() => setSystem(false)}>快捷键</button>
+        <button aria-pressed={system} onClick={() => { cancelRecord(); setSystem(true); }}>常规</button>
+      </div>
+      <section hidden={system} className={s.sourcePanel}>
       <div className={s.groupTitle}>划词触发</div>
       <div className={s.accList}>
         <div className={`${s.accItem} ${s.permItem}`}>
           <div className={s.settingRow}>
             <div className={s.settingMeta}>
-              <div className={s.settingName}>划词轻提示（悬停小点）</div>
-              <div className={s.settingDesc}>选中文字松手后在光标旁弹出小点，靠近或点击即译</div>
-            </div>
-            <label className={s.switch} title={f.selectionDot ? "关闭划词轻提示" : "开启划词轻提示"}>
-              <input
-                type="checkbox"
-                checked={f.selectionDot}
-                disabled={f.loadFailed}
-                onChange={(e) => f.toggleSelectionDot(e.target.checked)}
-              />
-            </label>
-          </div>
-        </div>
-
-        <div className={`${s.accItem} ${s.permItem}`}>
-          <div className={s.settingRow}>
-            <div className={s.settingMeta}>
               <div className={s.settingName}>划词直接翻译</div>
-              <div className={s.settingDesc}>选中文字后按下，直接弹出翻译卡片（免点小点）</div>
+              <div className={s.settingDesc}>选中文字后直接打开翻译卡片</div>
             </div>
             <HotkeyRecorder
               value={f.hotkey}
@@ -117,8 +106,8 @@ export default function HotkeyTab({ f }: { f: ConfigForm }) {
         <div className={`${s.accItem} ${s.permItem}`}>
           <div className={s.settingRow}>
             <div className={s.settingMeta}>
-              <div className={s.settingName}>切换划词轻提示</div>
-              <div className={s.settingDesc}>无需打开设置页，随时一键开启或关闭划词小点</div>
+              <div className={s.settingName}>开关划词小点</div>
+              <div className={s.settingDesc}>无需打开设置即可切换</div>
             </div>
             <HotkeyRecorder
               value={f.iconHotkey}
@@ -140,7 +129,7 @@ export default function HotkeyTab({ f }: { f: ConfigForm }) {
           <div className={s.settingRow}>
             <div className={s.settingMeta}>
               <div className={s.settingName}>输入翻译</div>
-              <div className={s.settingDesc}>唤出独立输入框，手动打字或粘贴长文翻译</div>
+              <div className={s.settingDesc}>打开输入框，输入或粘贴文本</div>
             </div>
             <HotkeyRecorder
               value={f.inputHotkey}
@@ -159,7 +148,7 @@ export default function HotkeyTab({ f }: { f: ConfigForm }) {
           <div className={s.settingRow}>
             <div className={s.settingMeta}>
               <div className={s.settingName}>截图翻译</div>
-              <div className={s.settingDesc}>框选屏幕任意区域，系统离线 OCR 识别并翻译</div>
+              <div className={s.settingDesc}>框选屏幕区域，识别文字后自动翻译</div>
             </div>
             <HotkeyRecorder
               value={f.screenshotHotkey}
@@ -175,8 +164,27 @@ export default function HotkeyTab({ f }: { f: ConfigForm }) {
         </div>
       </div>
 
-      <div className={s.groupTitle}>系统</div>
+      </section>
+      <section hidden={!system} className={s.sourcePanel}>
       <div className={s.accList}>
+        <div className={`${s.accItem} ${s.permItem}`}>
+          <div className={s.settingRow}>
+            <div className={s.settingMeta}>
+              <div className={s.settingName}>划词轻提示（悬停小点）</div>
+              <div className={s.settingDesc}>选中文字松手后在光标旁弹出小点，靠近或点击即译</div>
+            </div>
+            <label className={s.switch} title={f.selectionDot ? "关闭划词轻提示" : "开启划词轻提示"}>
+              <input
+                type="checkbox"
+                aria-label="划词轻提示"
+                checked={f.selectionDot}
+                disabled={f.loadFailed}
+                onChange={(e) => f.toggleSelectionDot(e.target.checked)}
+              />
+            </label>
+          </div>
+        </div>
+
         <div className={`${s.accItem} ${s.permItem}`}>
           <div className={s.settingRow}>
             <div className={s.settingMeta}>
@@ -186,6 +194,7 @@ export default function HotkeyTab({ f }: { f: ConfigForm }) {
             <label className={s.switch} title={f.autostart ? "关闭开机自启" : "开启开机自启"}>
               <input
                 type="checkbox"
+                aria-label="开机自动启动"
                 checked={f.autostart}
                 disabled={f.loadFailed}
                 onChange={(e) => f.toggleAutostart(e.target.checked)}
@@ -195,6 +204,7 @@ export default function HotkeyTab({ f }: { f: ConfigForm }) {
         </div>
       </div>
 
+      </section>
       <div className={s.hotkeyFooter}>
         <div className={s.hotkeyStatus}>
           {activeId ? (
@@ -214,13 +224,14 @@ export default function HotkeyTab({ f }: { f: ConfigForm }) {
         <button
           type="button"
           className={s.updateBtn}
+          hidden={system}
           disabled={f.loadFailed || f.isDefaultHotkeys || activeId !== null}
           onClick={() => {
             setRecordError("");
             f.resetHotkeys();
           }}
         >
-          恢复默认
+          重置快捷键
         </button>
       </div>
     </>

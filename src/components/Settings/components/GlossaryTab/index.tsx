@@ -289,17 +289,13 @@ export default function GlossaryTab() {
 
   return (
     <>
-      <p className={s.sectionHint}>
-        按研究领域或阅读项目维护专业术语表。划词、截图或输入翻译命中术语时会自动标注，并始终保留原始译文供比对。
-      </p>
 
-      <div className={s.groupTitle}>当前生效项目</div>
       <div className={s.accList}>
         <div className={g.activeRow}>
           <div className={s.settingMeta}>
             <div className={s.settingName}>翻译时启用术语表</div>
             <div className={s.settingDesc}>
-              仅匹配当前启用项目里已开启的术语，切换后立即对下次翻译生效
+              切换后对下次翻译生效
             </div>
           </div>
           <select
@@ -391,7 +387,7 @@ export default function GlossaryTab() {
       {store.projects.length === 0 ? (
         <div className={s.accList}>
           <div className={s.emptyMdx}>
-            还没有术语表项目。点击右上角「+ 新建项目」创建专属术语表，支持逐条维护或按行批量导入。
+            为论文或阅读项目新建术语表。可逐条添加，也可以按行批量导入。
           </div>
         </div>
       ) : (

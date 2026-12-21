@@ -295,31 +295,8 @@ export default function VocabTab({ f }: { f: ConfigForm }) {
 
   return (
     <div className={vs.wrap}>
-      <div className={s.accList}>
-        <div className={`${s.accItem} ${s.permItem}`}>
-          <div className={s.settingRow}>
-            <div className={s.settingMeta}>
-              <div className={s.settingName}>记录查词历史</div>
-              <div className={s.settingDesc}>
-                自动保存划词、输入与截图的文本译文（绝不保存截图原图）；关闭后仍可自由管理生词本
-              </div>
-            </div>
-            <label
-              className={s.switch}
-              title={f.historyEnabled ? "关闭查词历史记录" : "开启查词历史记录"}
-            >
-              <input
-                type="checkbox"
-                checked={f.historyEnabled}
-                disabled={f.loadFailed}
-                onChange={(e) => f.toggleHistoryEnabled(e.target.checked)}
-              />
-            </label>
-          </div>
-        </div>
-      </div>
-
       <div className={vs.toolbar}>
+        <div className={vs.searchRow}>
         <div className={vs.searchWrap}>
           <span className={vs.searchIcon} aria-hidden="true">
             <SearchIcon />
@@ -329,7 +306,8 @@ export default function VocabTab({ f }: { f: ConfigForm }) {
             className={vs.searchInput}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索词条、译文、备注或标签（空格分隔多关键词）"
+            placeholder="搜索词条、译文、备注或标签"
+            title="用空格分隔多个关键词"
             aria-label="搜索历史与生词"
             spellCheck={false}
           />
@@ -346,6 +324,22 @@ export default function VocabTab({ f }: { f: ConfigForm }) {
           )}
         </div>
 
+        {subTab === "history" && <div className={vs.historyToggle} title="仅记录原文与译文，不保存截图原图">
+          记录历史
+            <label
+              className={s.switch}
+              title={f.historyEnabled ? "关闭查词历史记录" : "开启查词历史记录"}
+            >
+              <input
+                type="checkbox"
+                aria-label="记录查词历史"
+                checked={f.historyEnabled}
+                disabled={f.loadFailed}
+                onChange={(e) => f.toggleHistoryEnabled(e.target.checked)}
+              />
+            </label>
+        </div>}
+        </div>
         <div className={vs.barRow}>
           <div className={vs.segment} role="tablist" aria-label="历史与生词切换">
             <button
@@ -402,7 +396,7 @@ export default function VocabTab({ f }: { f: ConfigForm }) {
                   title="导出 UTF-8 TSV 文件，可直接导入 Anki"
                   onClick={handleExportTsvFile}
                 >
-                  <DownloadIcon /> 导出 Anki (TSV)
+                  <DownloadIcon /> 导出 Anki
                 </button>
               </>
             )}
@@ -447,7 +441,7 @@ export default function VocabTab({ f }: { f: ConfigForm }) {
                 ? "未找到匹配的查词历史"
                 : !f.historyEnabled
                   ? "查词历史记录已关闭；开启上方开关后会保存新记录，生词本不受影响。"
-                  : "暂无查词历史，划词、输入或截图翻译后会自动记录在这里。"}
+                  : "查词后，原文与译文会显示在这里。"}
             </div>
           ) : (
             filteredHistory.map((item) => {
@@ -516,7 +510,7 @@ export default function VocabTab({ f }: { f: ConfigForm }) {
             <div className={vs.empty}>
               {query.trim()
                 ? "未找到匹配的生词"
-                : "生词本还是空的，在划词卡片、输入翻译或查词历史中点击星标即可收藏。"}
+                : "点击译文旁的星标，即可收藏到生词本。"}
             </div>
           ) : (
             filteredVocab.map((item) => {

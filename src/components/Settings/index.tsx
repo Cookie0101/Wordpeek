@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { saveSettingsSection } from "../../lib/config";
 import { useConfigForm, type SettingsSection, IS_MAC } from "../../hooks/useConfigForm";
@@ -27,6 +27,8 @@ const SECTIONS: { id: SettingsSection; label: string }[] = [
 export default function SettingsPage() {
   const f = useConfigForm();
   const { section, setSection } = f;
+  const panel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { panel.current?.scrollTo(0, 0); }, [section]);
 
   // 窗口由 Rust 按需创建为隐藏态（open_settings），内容挂好了再自己显示，避免先白屏
   useEffect(() => {
@@ -43,6 +45,7 @@ export default function SettingsPage() {
         {SECTIONS.map((it) => (
           <button
             key={it.id}
+            aria-current={section === it.id ? "page" : undefined}
             type="button"
             className={s.navItem + (section === it.id ? " active" : "")}
             onClick={() => {
@@ -59,7 +62,10 @@ export default function SettingsPage() {
       </div>
 
       <div className={s.content}>
-        <div className={s.card}>
+        <div className={s.card} ref={panel}>
+          {section !== "appearance" && (
+            <h2 className={s.pageTitle}>{SECTIONS.find(it => it.id === section)?.label}</h2>
+          )}
           {section === "translate" && <TranslateTab f={f} />}
           {section === "hotkey" && <HotkeyTab f={f} />}
           {section === "vocab" && <VocabTab f={f} />}

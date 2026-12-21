@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { UpdateProgress, UpdateStatus } from "../../../../types";
 import { IS_MAC, REPO_URL } from "../../../../hooks/useConfigForm";
-import { StarIcon } from "../../../icons";
+import logo from "../../../../assets/logo.png";
 import s from "../../index.module.css";
 
 /** 字节数 → 一位数 MB 文本 */
@@ -91,16 +91,12 @@ export default function AboutTab() {
   return (
     <>
       <div className={s.aboutText}>
-        <p>
-          Wordpeek{update ? ` v${update.current_version}` : ""}
-          <span className="app-beta">beta</span> — 极简划词翻译
-        </p>
-        <p>
-          配置存于{" "}
-          {IS_MAC
-            ? "~/Library/Application Support/com.wordpeek.desktop"
-            : "%APPDATA%\\com.wordpeek.desktop"}
-        </p>
+        <img alt="" src={logo} width="44" height="44" />
+        <div>
+          <strong>Wordpeek</strong>
+          {update?.current_version && <span>v{update.current_version}</span>}
+          <div>划词、输入与截图翻译</div>
+        </div>
       </div>
 
       <div className={s.updateTip}>
@@ -169,17 +165,19 @@ export default function AboutTab() {
         </span>
         <div className={s.tipActions}>
           <button className={s.updateBtn} onClick={() => openUrl(REPO_URL).catch(() => {})}>
-            <span className="i-txt">
-              点个 Star <StarIcon />
-            </span>
+            项目主页
           </button>
           <button
             className={s.updateBtn}
             onClick={() => openUrl(REPO_URL + "/issues").catch(() => {})}
           >
-            反馈 Issue
+            反馈问题
           </button>
         </div>
+      </div>
+      <div className={s.configPath}>
+        配置目录
+        <code>{IS_MAC ? "~/Library/Application Support/com.wordpeek.desktop" : "%APPDATA%\\com.wordpeek.desktop"}</code>
       </div>
     </>
   );
