@@ -53,13 +53,26 @@ export default function DictContent({ info, onJump }: DictContentProps) {
         <div className={s.section}>
           <div className={s.sectionTitle}>双语例句</div>
           <ul className={s.examples}>
-            {examples.map((ex, i) => (
+            {examples.slice(0, 1).map((ex, i) => (
               <li key={i} className={s.exampleItem}>
                 <div className={s.exampleEn}>{ex.en}</div>
                 {ex.zh && <div className={s.exampleZh}>{ex.zh}</div>}
               </li>
             ))}
           </ul>
+          {examples.length > 1 && (
+            <details key={info.word} className={s.more}>
+              <summary>更多例句 · {examples.length - 1}</summary>
+              <ul className={s.examples}>
+                {examples.slice(1).map((ex, i) => (
+                  <li key={i} className={s.exampleItem}>
+                    <div className={s.exampleEn}>{ex.en}</div>
+                    {ex.zh && <div className={s.exampleZh}>{ex.zh}</div>}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
         </div>
       )}
     </>

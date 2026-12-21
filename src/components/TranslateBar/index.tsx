@@ -6,7 +6,7 @@ import s from "./index.module.css";
 export type TranslateTo = "auto" | "en" | "zh";
 
 const OPTIONS: LangOption[] = [
-  { id: "auto", label: "智能", title: "自动检测：中文译为英文，其它译为中文" },
+  { id: "auto", label: "自动", title: "自动检测：中文译为英文，其它译为中文" },
   { id: "en", label: "英文", title: "固定译为英文", icon: <ArrowRightIcon /> },
   { id: "zh", label: "中文", title: "固定译为中文", icon: <ArrowRightIcon /> },
 ];
@@ -19,7 +19,7 @@ interface Props {
   busy?: boolean;
   /** 只是没内容可翻（如输入框为空） */
   disabled?: boolean;
-  /** 右侧附加按钮（如输入窗口的「对比各源」），排在执行按钮左边；截图卡片不传 */
+  /** 右侧附加控件（如输入窗口的「自动翻译」），排在执行按钮左边；截图卡片不传 */
   extra?: ReactNode;
 }
 
@@ -36,7 +36,7 @@ export default function TranslateBar({ to, onPick, onRun, busy, disabled, extra 
       />
       <div className={s.right}>
         {extra}
-        <button className="text-btn" disabled={busy || disabled} onClick={onRun}>
+        <button className={s.run} disabled={busy || disabled} onClick={onRun}>
           {busy ? "翻译中…" : "翻译"}
         </button>
       </div>

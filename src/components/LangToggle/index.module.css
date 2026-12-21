@@ -5,18 +5,18 @@
   gap: 2px;
   padding: 2px;
   border: 1px solid var(--line);
-  border-radius: var(--r-pill);
+  border-radius: var(--r-sm);
   /* 轨道用 hover 灰而非 wash：纸面上 wash 太接近白，抬起段就看不出来 */
-  background: var(--wash-hover);
+  background: var(--wash);
 }
 .toggle button {
   border: none;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-sm);
   background: none;
   font: inherit;
   font-size: var(--t-small);
   color: var(--ink-2);
-  padding: 2px 12px;
+  padding: 3px 10px;
   cursor: pointer;
   transition:
     color var(--dur) var(--ease),

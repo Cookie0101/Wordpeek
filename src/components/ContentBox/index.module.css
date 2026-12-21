@@ -26,16 +26,6 @@
   gap: 8px;
   margin-left: auto; /* 无标签时按钮也要贴右 */
 }
-/* 复制按钮：hover 内容框时才浮现（复制过的对勾恒显） */
-.copy {
-  opacity: 0;
-  transition: opacity var(--dur) var(--ease);
-}
-.box:hover .copy,
-.copy:global(.ok) {
-  opacity: 1;
-}
-
 /* 框内释义列表（SenseList）：去掉左栏序号与外边距 */
 .box :global(.senses) {
   margin: 0;

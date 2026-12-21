@@ -36,6 +36,7 @@ export default function LangToggle<T extends string>({
           key={o.id}
           type="button"
           className={value === o.id ? "active" : ""}
+          aria-pressed={value === o.id}
           title={o.title}
           disabled={disabled}
           onClick={() => onChange(o.id as T)}

@@ -35,6 +35,9 @@ import s from "./index.module.css";
 /** 输入翻译窗口（?page=input）：打字/粘贴 → 默认翻译；切换目标语言即时重译，Esc 快速关闭 */
 export default function InputPage() {
   const [text, setText] = useState("");
+  const [autoRun, setAutoRun] = useState(false);
+  const [composing, setComposing] = useState(false);
+  const [cleared, setCleared] = useState("");
   const [mode, setMode] = useState<"auto" | "en" | "zh">("auto");
   // 默认源（有道/必应）的结果，单独一行排在最前
   const [defaultInfo, setDefaultInfo] = useState<WordInfo | null>(null);
@@ -94,6 +97,9 @@ export default function InputPage() {
     if (!q) return;
     const seq = ++seqRef.current;
     setLoading(true);
+    setDefaultInfo(null);
+    setCopiedKey("");
+    setLookedText(q);
     setError("");
     try {
       // 翻译请求由 Rust 端发出（避免 CORS，API 密钥不进前端）；有道/必应不作为独立行出现
@@ -114,15 +120,30 @@ export default function InputPage() {
     }
   }, []);
 
-  const run = () => runWith(text, mode);
+  const run = () => { if (!loading) void runWith(text, mode); };
+
+  // 只在用户主动开启的本次窗口内自动翻译，不发送输入法尚未确认的候选词。
+  useEffect(() => {
+    if (!autoRun || composing || loading || error || !text.trim() || (defaultInfo && lookedText === text.trim())) return;
+    const seq = seqRef.current;
+    const timer = window.setTimeout(() => {
+      if (seqRef.current === seq) void runWith(text, mode);
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [autoRun, composing, loading, error, text, mode, defaultInfo, lookedText, runWith]);
 
   // 清空输入框时同步清掉旧译文和报错，不再残留上一轮内容
   const handleTextChange = (next: string) => {
+    // 编辑立即废弃旧请求，即使原文没有被清空。
+    seqRef.current++;
+    setLoading(false);
+    setCopiedKey("");
+    setError("");
+    setCleared("");
     setText(next);
     setPdfCleanup((prev) => syncCleanupStateForInput(prev, next));
     if (!next.trim()) {
-      seqRef.current++;
-      setLoading(false);
+
       setDefaultInfo(null);
       setLookedText("");
       setSavedVocab(false);
@@ -160,6 +181,7 @@ export default function InputPage() {
 
   // 切换目标语言立即按新方向重译当前文本（与截图模式交互一致）
   const pickMode = (next: "auto" | "en" | "zh") => {
+    if (next === mode) return;
     setMode(next);
     if (text.trim()) {
       runWith(text, next);
@@ -176,7 +198,8 @@ export default function InputPage() {
       .catch((e) => setError(String(e)));
   };
 
-  const studyPayload = defaultInfo
+  const stale = !!lookedText && text.trim() !== lookedText;
+  const studyPayload = defaultInfo && !stale
     ? buildStudyPayloadFromWordInfo(defaultInfo, "input", lookedText || defaultInfo.word)
     : null;
   const studyWord = studyPayload?.word ?? "";
@@ -240,10 +263,24 @@ export default function InputPage() {
         <SourceBox
           value={text}
           onChange={handleTextChange}
-          rows={6}
+          label="原文"
+          onComposing={setComposing}
+          action={<div className="source-tools">
+            <span>{text ? text.length + " 字符" : "Enter 翻译 · Shift + Enter 换行"}</span>
+            {text && <button onClick={() => {
+              handleTextChange("");
+              setCleared(text);
+              taRef.current?.focus();
+            }}>清空</button>}
+            {cleared && <button onClick={() => {
+              handleTextChange(cleared);
+              taRef.current?.focus();
+            }}>撤销清空</button>}
+          </div>}
+          rows={2}
           textareaRef={taRef}
           onEnter={run}
-          placeholder="输入或粘贴要翻译的文本（Enter 翻译，Shift+Enter 换行，Esc 关闭）"
+          placeholder="输入或粘贴要翻译的内容"
         />
         <PdfCleanupBar
           state={pdfCleanup}
@@ -258,9 +295,14 @@ export default function InputPage() {
           onPick={pickMode}
           onRun={run}
           busy={loading}
+          extra={<label className={s.autoRun} title="本窗口停止输入 0.5 秒后自动提交给已配置的翻译源">
+            <input type="checkbox" checked={autoRun} onChange={e => setAutoRun(e.target.checked)} />
+            自动翻译
+          </label>}
           disabled={!text.trim()}
         />
-        {error && <div className="error">{error}</div>}
+        {error && <div className="error" role="alert">{error} <button className="inline-action" onClick={run}>重试</button></div>}
+        {stale && !autoRun && <div className="translation-note" role="status">原文已修改，按 Enter 重新翻译</div>}
         {(() => {
           // 默认翻译一行（单词带音标行，句子灰框）：沿用 SourceCompare 行样式
           const hasRichDict =
@@ -302,10 +344,10 @@ export default function InputPage() {
                 }]
               : []),
           ];
-          if (rows.length === 0) return null;
+          if (stale || rows.length === 0) return null;
           return <SourceCompare rows={rows} copied={copiedKey} onCopy={copyRow} />;
         })()}
-        {defaultInfo && (
+        {defaultInfo && !stale && (
           <GlossaryHits
             sourceText={lookedText || text}
             info={defaultInfo}
@@ -314,7 +356,6 @@ export default function InputPage() {
           />
         )}
 
-        {/* 翻译中遮罩：旧内容留在下面，结果回来才替换，卡片只跳一次 */}
         <LoadingOverlay show={loading} />
         {/* 划词迷你词典卡：在输入窗内划选单个英文词也可就地查音标与释义 */}
         <DictPop rootRef={layoutRef} resetKey={`${text}|${defaultInfo?.word ?? ""}`} />

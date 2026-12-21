@@ -33,8 +33,8 @@ export default function ContentBox({
             {onCopy && (
               <button
                 type="button"
-                className={s.copy + " icon-btn" + (copied ? " ok" : "")}
-                title="复制"
+                className={"icon-btn" + (copied ? " ok" : "")}
+                title="复制译文"
                 onClick={onCopy}
               >
                 {copied ? <CheckIcon /> : <CopyIcon />}

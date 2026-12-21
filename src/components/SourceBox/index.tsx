@@ -10,6 +10,7 @@ export default function SourceBox({
   value,
   onChange,
   onEnter,
+  onComposing,
   onBlur,
   rows = 3,
   placeholder,
@@ -21,12 +22,13 @@ export default function SourceBox({
   onChange: (v: string) => void;
   /** Enter（无 Shift）触发；不传则 Enter 也换行 */
   onEnter?: () => void;
+  onComposing?: (active: boolean) => void;
   onBlur?: () => void;
   rows?: number;
   placeholder?: string;
   /** 框头标签（如「原文」），不传则不显示 */
   label?: string;
-  /** 标签行右侧的附加按钮（如「对比各源」）：与标签同一行，不另占高度 */
+  /** 标签行右侧的附加按钮（如「复制原文」）：与标签同一行，不另占高度 */
   action?: ReactNode;
   /** 需要外部聚焦输入框时传入 ref（输入翻译窗口唤起时聚焦） */
   textareaRef?: LegacyRef<HTMLTextAreaElement>;
@@ -43,12 +45,15 @@ export default function SourceBox({
         ref={textareaRef}
         className={s.text}
         value={value}
+        aria-label={label ?? "原文"}
         rows={rows}
         // rows 在新 WebView2 里会被 field-sizing: content 盖掉（空框只有 min-height 56px），
         // 这里按行数补一个下限，新旧内核都拿到同样高的框
         style={{ minHeight: `calc(${rows} * 1.65em + 16px)` }}
         placeholder={placeholder}
         spellCheck={false}
+        onCompositionStart={() => onComposing?.(true)}
+        onCompositionEnd={() => onComposing?.(false)}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
           // 中文/日文输入法正在组合候选词时，回车用于上屏而非提交翻译

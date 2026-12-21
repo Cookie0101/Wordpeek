@@ -103,3 +103,6 @@
   line-height: 1.5;
   color: var(--ink-3);
 }
+
+.more summary { color: var(--accent); cursor: pointer; font-size: var(--t-small); margin-top: 8px; }
+.more[open] summary { margin-bottom: 8px; }

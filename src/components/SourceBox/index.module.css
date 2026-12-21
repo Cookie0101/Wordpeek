@@ -24,7 +24,7 @@
   white-space: pre-wrap;
   /* 高度跟内容走；空内容的高度下限由 textarea 变体的 min-height 提供 */
   field-sizing: content;
-  max-height: calc(100vh - 67px);
+  max-height: 260px;
   overflow-y: auto;
   background: var(--paper);
   border: 1px solid var(--line);
@@ -58,10 +58,4 @@ textarea.text:focus {
   box-shadow: 0 0 0 3px var(--accent-wash);
 }
 
-/* 自适应高度过程中不出滚动条（同 global.css 里 .card-body 的规则） */
-:global(html:not(.is-capped)) .text {
-  scrollbar-width: none;
-}
-:global(html:not(.is-capped)) .text::-webkit-scrollbar {
-  width: 0;
-}
+textarea.text { scrollbar-width: thin; }
