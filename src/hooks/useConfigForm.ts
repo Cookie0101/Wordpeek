@@ -318,12 +318,12 @@ export function useConfigForm() {
     persistMdx(next);
   };
 
-  const moveMdx = (id: string, dir: -1 | 1) => {
+  const moveMdx = (id: string, dir: number) => {
     const idx = mdxDicts.findIndex((d) => d.id === id);
     const to = idx + dir;
     if (idx < 0 || to < 0 || to >= mdxDicts.length) return;
     const next = [...mdxDicts];
-    [next[idx], next[to]] = [next[to], next[idx]];
+    next.splice(to, 0, ...next.splice(idx, 1));
     persistMdx(next);
   };
 
@@ -351,12 +351,12 @@ export function useConfigForm() {
     persistDictSources(next);
   };
 
-  const moveDictSource = (id: string, dir: -1 | 1) => {
+  const moveDictSource = (id: string, dir: number) => {
     const idx = dictSources.findIndex((d) => d.id === id);
     const to = idx + dir;
     if (idx < 0 || to < 0 || to >= dictSources.length) return;
     const next = [...dictSources];
-    [next[idx], next[to]] = [next[to], next[idx]];
+    next.splice(to, 0, ...next.splice(idx, 1));
     persistDictSources(next);
   };
 
@@ -453,12 +453,12 @@ export function useConfigForm() {
     );
   };
 
-  const moveSentenceSource = (key: string, dir: -1 | 1) => {
+  const moveSentenceSource = (key: string, dir: number) => {
     const idx = sentenceOrder.indexOf(key);
     const to = idx + dir;
     if (idx < 0 || to < 0 || to >= sentenceOrder.length) return;
     const nextOrder = [...sentenceOrder];
-    [nextOrder[idx], nextOrder[to]] = [nextOrder[to], nextOrder[idx]];
+    nextOrder.splice(to, 0, ...nextOrder.splice(idx, 1));
     void persistSentence(sources, nextOrder, niutrans, customDeepls);
   };
 

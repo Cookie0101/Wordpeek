@@ -7,7 +7,7 @@ import s from "../../index.module.css";
 
 /** 「快捷键」页：分组展示划词触发（含轻提示开关）与更多翻译方式；
  *  点击右侧按键即刻录制（期间暂停全局热键防误触），录完自动检重并即时生效 */
-export default function HotkeyTab({ f }: { f: ConfigForm }) {
+export default function HotkeyTab({ f, jump }: { f: ConfigForm; jump?: { tab: number } }) {
   const [system, setSystem] = useState(false);
   const [activeId, setActiveId] = useState<HotkeyField | null>(null);
   const [recordError, setRecordError] = useState("");
@@ -67,6 +67,8 @@ export default function HotkeyTab({ f }: { f: ConfigForm }) {
     f.failedHotkeys.some((x) => x.trim().toLowerCase() === hk.trim().toLowerCase());
 
   const statusError = recordError || f.saveError;
+
+  useEffect(() => { if (jump) { cancelRecord(); setSystem(jump.tab === 1); } }, [jump]);
 
   return (
     <>

@@ -910,3 +910,12 @@
 .hotkeyFooter { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 9px; }
 .sourcePanel .accList { border-radius: 10px; }
 .navItem { min-height: 32px; }
+
+.navSearch { width: 100%; border: 1px solid var(--line); border-radius: 7px; padding: 6px 7px; background: var(--paper); color: var(--ink); font: inherit; font-size: 12px; margin-bottom: 8px; }
+.navSearch:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.noMatch { font-size: 12px; color: var(--ink-3); text-align: center; }
+.orderBtns { position: relative; padding-left: 13px; }
+.grip { position: absolute; left: -4px; top: 0; height: 100%; width: 16px; cursor: grab; display: grid; place-items: center; }
+.grip::before { content: ""; width: 10px; height: 16px; background: radial-gradient(circle, var(--ink-3) 1px, transparent 1.4px) 0 0 / 5px 5px; }
+.grip:active { cursor: grabbing; }
+.dropTarget { box-shadow: inset 0 0 0 2px var(--accent); background: var(--accent-wash); }

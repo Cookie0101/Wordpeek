@@ -84,7 +84,7 @@ function shortPath(path: string): string {
 }
 
 /** 设置页「历史与生词」面板：独立管理查词历史与生词本，支持搜索、备注/标签编辑及 Anki UTF-8 TSV 导出 */
-export default function VocabTab({ f }: { f: ConfigForm }) {
+export default function VocabTab({ f, jump }: { f: ConfigForm; jump?: { tab: number } }) {
   const [subTab, setSubTab] = useState<SubTab>("history");
   const [query, setQuery] = useState("");
   const [history, setHistory] = useState<HistoryEntry[]>([]);
@@ -292,6 +292,8 @@ export default function VocabTab({ f }: { f: ConfigForm }) {
       setExporting(false);
     }
   };
+
+  useEffect(() => { if (jump) { setSubTab(jump.tab === 1 ? "vocab" : "history"); setConfirmClear(false); } }, [jump]);
 
   return (
     <div className={vs.wrap}>

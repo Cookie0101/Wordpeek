@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { saveSettingsSection } from "../../lib/config";
 import { useConfigForm, type SettingsSection, IS_MAC } from "../../hooks/useConfigForm";
@@ -22,11 +22,38 @@ const SECTIONS: { id: SettingsSection; label: string }[] = [
   { id: "about", label: "关于" },
 ];
 
+const destinations: [SettingsSection, number, string][] = [
+  ["translate", 0, "单词词典 在线 离线 缓存 有道 剑桥 欧路"],
+  ["translate", 1, "句子翻译 长文 必应 小牛 DeepL DeepLX API Key 测试连接"],
+  ["translate", 2, "本地词典 MDX 导入"],
+  ["hotkey", 1, "常规 开机 自启动 自动启动 划词小点 轻提示"],
+  ["hotkey", 0, "快捷键 输入 截图 OCR 热键"],
+  ["appearance", 1, "窗口背景 图片 不透明度"],
+  ["appearance", 2, "预设"],
+  ["appearance", 0, "主题 配色 强调色 浅色 深色"],
+  ["vocab", 1, "生词本 收藏 星标 Anki TSV 导出 标签"],
+  ["vocab", 0, "查词历史 记录 清空"],
+  ["glossary", 0, "术语 项目 导入"],
+  ["about", 0, "更新 版本 反馈 GitHub 配置目录"],
+];
+
 /** 独立设置窗口：左侧菜单切换分组，用户手动关闭，不会被 blur 隐藏。
  *  各分组的内容在 components/ 下各 Tab，配置状态在 useConfigForm.ts */
 export default function SettingsPage() {
   const f = useConfigForm();
   const { section, setSection } = f;
+  const [search, setSearch] = useState("");
+  const [jump, setJump] = useState<{ tab: number }>();
+  const query = search.trim().toLowerCase();
+  const match = (id: SettingsSection) => destinations.find(([section, , terms]) =>
+    section === id && query && terms.toLowerCase().includes(query));
+  const filtered = SECTIONS.filter(it => it.label.includes(query) || match(it.id));
+  const open = (id: SettingsSection) => {
+    if (query || section !== id) setJump({ tab: match(id)?.[1] ?? 0 });
+    setSearch("");
+    setSection(id);
+    saveSettingsSection(id).catch(() => {});
+  };
   const panel = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { panel.current?.scrollTo(0, 0); }, [section]);
 
@@ -42,17 +69,21 @@ export default function SettingsPage() {
       {/* macOS 自绘头部：与左侧菜单同色，Windows 下隐藏（原生标题栏还在） */}
       <div className="win-head" data-tauri-drag-region />
       <div className={s.nav}>
-        {SECTIONS.map((it) => (
+        <input type="search" className={s.navSearch} value={search} aria-label="搜索设置"
+          placeholder="搜索设置" onChange={e => setSearch(e.target.value)}
+          onKeyDown={e => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === "Escape") setSearch("");
+            if (e.key === "Enter" && filtered.length) open(filtered[0].id);
+          }} />
+        {!filtered.length && <span className={s.noMatch}>无匹配项</span>}
+        {filtered.map((it) => (
           <button
             key={it.id}
             aria-current={section === it.id ? "page" : undefined}
             type="button"
             className={s.navItem + (section === it.id ? " active" : "")}
-            onClick={() => {
-              setSection(it.id);
-              // 记住一级菜单：设置窗口已改为关掉即销毁，重开要回到这页
-              saveSettingsSection(it.id).catch(() => {});
-            }}
+            onClick={() => open(it.id)}
           >
             {it.label}
           </button>
@@ -66,11 +97,11 @@ export default function SettingsPage() {
           {section !== "appearance" && (
             <h2 className={s.pageTitle}>{SECTIONS.find(it => it.id === section)?.label}</h2>
           )}
-          {section === "translate" && <TranslateTab f={f} />}
-          {section === "hotkey" && <HotkeyTab f={f} />}
-          {section === "vocab" && <VocabTab f={f} />}
+          {section === "translate" && <TranslateTab f={f} jump={jump} />}
+          {section === "hotkey" && <HotkeyTab f={f} jump={jump} />}
+          {section === "vocab" && <VocabTab f={f} jump={jump} />}
           {section === "glossary" && <GlossaryTab />}
-          {section === "appearance" && <AppearanceTab f={f} />}
+          {section === "appearance" && <AppearanceTab f={f} jump={jump} />}
           {section === "perm" && IS_MAC && <PermTab />}
           {/* 常驻不卸载：切 tab 回来时更新检查/下载进度仍在（下载中切走再回来不重置） */}
           <div hidden={section !== "about"}>

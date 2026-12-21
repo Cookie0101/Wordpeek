@@ -34,7 +34,7 @@ function Preview({ cfg, mode }: { cfg: AppearanceConfig; mode: ResolvedTheme }) 
   );
 }
 
-export default function AppearanceTab({ f }: { f: ConfigForm }) {
+export default function AppearanceTab({ f, jump }: { f: ConfigForm; jump?: { tab: number } }) {
   const { appearance: cfg, updateAppearance: update } = f;
   const [panel, setPanel] = useState<number>(0);
   const [custom, setCustom] = useState(cfg.palette === "custom");
@@ -106,6 +106,8 @@ export default function AppearanceTab({ f }: { f: ConfigForm }) {
       void update({ palette: "custom", custom_accent: next });
     }
   };
+
+  useEffect(() => { if (jump) { switchPanel(jump.tab); } }, [jump]);
 
   return (
     <section className={a.page} aria-label="外观">

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { type ConfigForm } from "../../../../hooks/useConfigForm";
 import { testCustomDeepl, testNiutrans } from "../../../../lib/config";
@@ -71,6 +71,7 @@ function MdxRow({
       <div className={s.dictRow}>
         {total > 1 && (
           <div className={s.orderBtns}>
+            <span draggable className={s.grip} title="拖动排序，也可使用上下箭头" aria-hidden />
             <button
               type="button"
               className={s.orderBtn}
@@ -223,6 +224,7 @@ function NiutransRow({
     <div className={`${s.accItem}${isActive ? "" : ` ${s.off}`}`}>
       <div className={s.dictRow}>
         <div className={s.orderBtns}>
+            <span draggable className={s.grip} title="拖动排序，也可使用上下箭头" aria-hidden />
           <button
             type="button"
             className={s.orderBtn}
@@ -445,6 +447,7 @@ function CustomDeeplRow({
     <div className={`${s.accItem}${isActive ? "" : ` ${s.off}`}`}>
       <div className={s.dictRow}>
         <div className={s.orderBtns}>
+            <span draggable className={s.grip} title="拖动排序，也可使用上下箭头" aria-hidden />
           <button
             type="button"
             className={s.orderBtn}
@@ -576,7 +579,50 @@ function CustomDeeplRow({
 }
 
 /** 「翻译源」页：本地离线 MDX 词典 + 内置单词词典（在线/离线缓存双模式）+ 句子与长文翻译（支持小牛与自建 DeepL/DeepLX） */
-export default function TranslateTab({ f }: { f: ConfigForm }) {
+export default function TranslateTab({ f, jump }: { f: ConfigForm; jump?: { tab: number } }) {
+  useEffect(() => { if (jump) setTab(jump.tab); }, [jump]);
+  const drag = useRef<{ list: HTMLElement; index: number; target?: HTMLElement } | null>(null);
+  const stopDrag = () => {
+    drag.current?.target?.classList.remove(s.dropTarget);
+    drag.current = null;
+  };
+  // 拖动手柄与上下箭头使用同一条持久化路径。固定兜底源没有手柄。
+  const sortable = (move: (index: number, delta: number) => void) => {
+    const row = (e: DragEvent<HTMLElement>) => {
+      const item = (e.target as HTMLElement).closest<HTMLElement>("." + s.accItem);
+      return item?.parentElement === e.currentTarget && item.querySelector("." + s.orderBtns) ? item : null;
+    };
+    return {
+      onDragStart(e: DragEvent<HTMLElement>) {
+        const item = row(e);
+        if (!item || f.loadFailed || !(e.target as HTMLElement).closest("." + s.grip)) return;
+        const index = Array.from(e.currentTarget.children).indexOf(item);
+        drag.current = { list: e.currentTarget, index };
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", String(index));
+      },
+      onDragOver(e: DragEvent<HTMLElement>) {
+        const from = drag.current;
+        if (!from || from.list !== e.currentTarget) return;
+        const item = row(e);
+        from.target?.classList.remove(s.dropTarget);
+        if (!item) return;
+        e.preventDefault();
+        from.target = item;
+        item.classList.add(s.dropTarget);
+      },
+      onDrop(e: DragEvent<HTMLElement>) {
+        const from = drag.current;
+        const item = row(e);
+        stopDrag();
+        if (!item || !from || from.list !== e.currentTarget) return;
+        e.preventDefault();
+        const delta = Array.from(e.currentTarget.children).indexOf(item) - from.index;
+        if (delta) move(from.index, delta);
+      },
+      onDragEnd: stopDrag,
+    };
+  };
   const [tab, setTab] = useState(0);
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
 
@@ -610,7 +656,7 @@ export default function TranslateTab({ f }: { f: ConfigForm }) {
           {f.importingMdx ? "读取中…" : "+ 导入 .mdx"}
         </button>
       </div>
-      <div className={s.accList}>
+      <div className={s.accList} {...sortable((i, delta) => f.moveMdx(f.mdxDicts[i].id, delta))}>
         {f.mdxDicts.length === 0 ? (
           <div className={s.emptyMdx}>
             尚未导入本地词典。支持导入牛津、剑桥、朗文等 MDict (<code>.mdx</code>) 词典文件，完全离线秒查，支持自由重命名与排序。
@@ -635,7 +681,7 @@ export default function TranslateTab({ f }: { f: ConfigForm }) {
       </section>
       <section className={s.sourcePanel} hidden={tab !== 0}>
       <p className={s.sectionHint}>先查本地词典，再按以下顺序查词。未命中时转为句子翻译。</p>
-      <div className={s.accList}>
+      <div className={s.accList} {...sortable((i, delta) => f.moveDictSource(f.dictSources[i].id, delta))}>
         {f.dictSources.map((ds, idx) => {
           const count = f.cacheStats[ds.id] ?? 0;
           const isOff = ds.mode === "off";
@@ -643,6 +689,7 @@ export default function TranslateTab({ f }: { f: ConfigForm }) {
             <div key={ds.id} className={`${s.accItem}${isOff ? ` ${s.off}` : ""}`}>
               <div className={s.dictRow}>
                 <div className={s.orderBtns}>
+            <span draggable className={s.grip} title="拖动排序，也可使用上下箭头" aria-hidden />
                   <button
                     type="button"
                     className={s.orderBtn}
@@ -718,7 +765,7 @@ export default function TranslateTab({ f }: { f: ConfigForm }) {
           + 添加自建 DeepL
         </button>
       </div>
-      <div className={s.accList}>
+      <div className={s.accList} {...sortable((i, delta) => f.moveSentenceSource(f.sentenceOrder[i], delta))}>
         {f.sentenceOrder.map((key, idx) => {
           if (key === "niutrans") {
             return (
@@ -765,6 +812,7 @@ export default function TranslateTab({ f }: { f: ConfigForm }) {
               <div key="deepl" className={`${s.accItem}${on ? "" : ` ${s.off}`}`}>
                 <div className={s.dictRow}>
                   <div className={s.orderBtns}>
+            <span draggable className={s.grip} title="拖动排序，也可使用上下箭头" aria-hidden />
                     <button
                       type="button"
                       className={s.orderBtn}
