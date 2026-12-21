@@ -567,39 +567,6 @@
 .dictRow:hover {
   background: var(--wash);
 }
-.orderBtns {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  flex: 0 0 auto;
-}
-.orderBtn {
-  width: 18px;
-  height: 14px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: 3px;
-  background: none;
-  color: var(--ink-3);
-  font-size: 10px;
-  line-height: 12px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition:
-    color var(--dur) var(--ease),
-    background-color var(--dur) var(--ease);
-}
-.orderBtn:hover:not(:disabled) {
-  background: var(--paper-raised);
-  border-color: var(--line);
-  color: var(--ink);
-}
-.orderBtn:disabled {
-  opacity: 0.25;
-  cursor: default;
-}
 .dictInfo {
   flex: 1;
   min-width: 0;
@@ -914,8 +881,17 @@
 .navSearch { width: 100%; border: 1px solid var(--line); border-radius: 7px; padding: 6px 7px; background: var(--paper); color: var(--ink); font: inherit; font-size: 12px; margin-bottom: 8px; }
 .navSearch:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .noMatch { font-size: 12px; color: var(--ink-3); text-align: center; }
-.orderBtns { position: relative; padding-left: 13px; }
-.grip { position: absolute; left: -4px; top: 0; height: 100%; width: 16px; cursor: grab; display: grid; place-items: center; }
+.grip {
+  flex: 0 0 22px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  cursor: grab;
+}
+.grip:hover, .grip:focus-visible { background: var(--paper-raised); }
+.grip:focus-visible { outline: 2px solid var(--ink); }
+.grip[aria-disabled="true"] { cursor: default; opacity: .4; }
 .grip::before { content: ""; width: 10px; height: 16px; background: radial-gradient(circle, var(--ink-3) 1px, transparent 1.4px) 0 0 / 5px 5px; }
 .grip:active { cursor: grabbing; }
 .dropTarget { box-shadow: inset 0 0 0 2px var(--accent); background: var(--accent-wash); }

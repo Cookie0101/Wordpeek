@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { type ConfigForm } from "../../../../hooks/useConfigForm";
 import { testCustomDeepl, testNiutrans } from "../../../../lib/config";
@@ -31,23 +31,27 @@ function shortHost(endpoint: string): string {
   }
 }
 
+function SortGrip({ disabled }: { disabled: boolean }) {
+  return (
+    <span className={s.grip} draggable={!disabled} tabIndex={disabled ? -1 : 0}
+      role="group" aria-label="按上下方向键调整查询优先级" aria-keyshortcuts="ArrowUp ArrowDown" aria-disabled={disabled}
+      title="拖动排序，或聚焦后按上下方向键" />
+  );
+}
+
 function MdxRow({
   dict,
-  index,
   total,
   disabled,
   onRename,
   onToggle,
-  onMove,
   onRemove,
 }: {
   dict: MdxDictConfig;
-  index: number;
   total: number;
   disabled: boolean;
   onRename: (id: string, name: string) => void;
   onToggle: (id: string, enabled: boolean) => void;
-  onMove: (id: string, dir: -1 | 1) => void;
   onRemove: (id: string) => void;
 }) {
   const [draft, setDraft] = useState(dict.name);
@@ -69,31 +73,7 @@ function MdxRow({
   return (
     <div className={`${s.accItem}${dict.enabled ? "" : ` ${s.off}`}`}>
       <div className={s.dictRow}>
-        {total > 1 && (
-          <div className={s.orderBtns}>
-            <span draggable className={s.grip} title="拖动排序，也可使用上下箭头" aria-hidden />
-            <button
-              type="button"
-              className={s.orderBtn}
-              disabled={disabled || index === 0}
-              title="上移优先级"
-              aria-label="上移优先级"
-              onClick={() => onMove(dict.id, -1)}
-            >
-              ↑
-            </button>
-            <button
-              type="button"
-              className={s.orderBtn}
-              disabled={disabled || index === total - 1}
-              title="下移优先级"
-              aria-label="下移优先级"
-              onClick={() => onMove(dict.id, 1)}
-            >
-              ↓
-            </button>
-          </div>
-        )}
+        {total > 1 && <SortGrip disabled={disabled} />}
         <div className={s.dictInfo}>
           <input
             type="text"
@@ -144,21 +124,15 @@ function MdxRow({
 
 function NiutransRow({
   config,
-  index,
-  total,
   open,
   disabled,
   onToggleOpen,
-  onMove,
   onSave,
 }: {
   config: NiutransConfig;
-  index: number;
-  total: number;
   open: boolean;
   disabled: boolean;
   onToggleOpen: () => void;
-  onMove: (dir: -1 | 1) => void;
   onSave: (next: NiutransConfig, notice?: string) => Promise<boolean>;
 }) {
   const [apiKey, setApiKey] = useState(config.api_key);
@@ -223,29 +197,7 @@ function NiutransRow({
   return (
     <div className={`${s.accItem}${isActive ? "" : ` ${s.off}`}`}>
       <div className={s.dictRow}>
-        <div className={s.orderBtns}>
-            <span draggable className={s.grip} title="拖动排序，也可使用上下箭头" aria-hidden />
-          <button
-            type="button"
-            className={s.orderBtn}
-            disabled={disabled || index === 0}
-            title="上移优先级"
-            aria-label="上移优先级"
-            onClick={() => onMove(-1)}
-          >
-            ↑
-          </button>
-          <button
-            type="button"
-            className={s.orderBtn}
-            disabled={disabled || index === total - 1}
-            title="下移优先级"
-            aria-label="下移优先级"
-            onClick={() => onMove(1)}
-          >
-            ↓
-          </button>
-        </div>
+        <SortGrip disabled={disabled} />
         <button type="button" className={s.sentenceHeadBtn} onClick={onToggleOpen}>
           <div className={s.dictName}>
             {SOURCE_LABELS.niutrans}
@@ -330,22 +282,16 @@ function NiutransRow({
 
 function CustomDeeplRow({
   item,
-  index,
-  total,
   open,
   disabled,
   onToggleOpen,
-  onMove,
   onSave,
   onRemove,
 }: {
   item: CustomDeeplConfig;
-  index: number;
-  total: number;
   open: boolean;
   disabled: boolean;
   onToggleOpen: () => void;
-  onMove: (dir: -1 | 1) => void;
   onSave: (next: CustomDeeplConfig, notice?: string) => Promise<boolean>;
   onRemove: () => void;
 }) {
@@ -446,29 +392,7 @@ function CustomDeeplRow({
   return (
     <div className={`${s.accItem}${isActive ? "" : ` ${s.off}`}`}>
       <div className={s.dictRow}>
-        <div className={s.orderBtns}>
-            <span draggable className={s.grip} title="拖动排序，也可使用上下箭头" aria-hidden />
-          <button
-            type="button"
-            className={s.orderBtn}
-            disabled={disabled || index === 0}
-            title="上移优先级"
-            aria-label="上移优先级"
-            onClick={() => onMove(-1)}
-          >
-            ↑
-          </button>
-          <button
-            type="button"
-            className={s.orderBtn}
-            disabled={disabled || index === total - 1}
-            title="下移优先级"
-            aria-label="下移优先级"
-            onClick={() => onMove(1)}
-          >
-            ↓
-          </button>
-        </div>
+        <SortGrip disabled={disabled} />
         <button type="button" className={s.sentenceHeadBtn} onClick={onToggleOpen}>
           <div className={s.dictName}>
             {item.name}
@@ -586,13 +510,22 @@ export default function TranslateTab({ f, jump }: { f: ConfigForm; jump?: { tab:
     drag.current?.target?.classList.remove(s.dropTarget);
     drag.current = null;
   };
-  // 拖动手柄与上下箭头使用同一条持久化路径。固定兜底源没有手柄。
+  // 拖动和键盘排序使用同一条持久化路径。固定兜底源没有手柄。
   const sortable = (move: (index: number, delta: number) => void) => {
     const row = (e: DragEvent<HTMLElement>) => {
       const item = (e.target as HTMLElement).closest<HTMLElement>("." + s.accItem);
-      return item?.parentElement === e.currentTarget && item.querySelector("." + s.orderBtns) ? item : null;
+      return item?.parentElement === e.currentTarget && item.querySelector("." + s.grip) ? item : null;
     };
     return {
+      onKeyDown(e: KeyboardEvent<HTMLElement>) {
+        const grip = e.target as HTMLElement;
+        if (f.loadFailed || !grip.classList.contains(s.grip)) return;
+        if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+        const item = grip.closest<HTMLElement>("." + s.accItem);
+        if (!item || item.parentElement !== e.currentTarget) return;
+        e.preventDefault();
+        move(Array.from(e.currentTarget.children).indexOf(item), e.key === "ArrowUp" ? -1 : 1);
+      },
       onDragStart(e: DragEvent<HTMLElement>) {
         const item = row(e);
         if (!item || f.loadFailed || !(e.target as HTMLElement).closest("." + s.grip)) return;
@@ -662,16 +595,14 @@ export default function TranslateTab({ f, jump }: { f: ConfigForm; jump?: { tab:
             尚未导入本地词典。支持导入牛津、剑桥、朗文等 MDict (<code>.mdx</code>) 词典文件，完全离线秒查，支持自由重命名与排序。
           </div>
         ) : (
-          f.mdxDicts.map((dict, idx) => (
+          f.mdxDicts.map((dict) => (
             <MdxRow
               key={dict.id}
               dict={dict}
-              index={idx}
               total={f.mdxDicts.length}
               disabled={f.loadFailed}
               onRename={f.renameMdx}
               onToggle={f.toggleMdx}
-              onMove={f.moveMdx}
               onRemove={f.removeMdx}
             />
           ))
@@ -682,35 +613,13 @@ export default function TranslateTab({ f, jump }: { f: ConfigForm; jump?: { tab:
       <section className={s.sourcePanel} hidden={tab !== 0}>
       <p className={s.sectionHint}>先查本地词典，再按以下顺序查词。未命中时转为句子翻译。</p>
       <div className={s.accList} {...sortable((i, delta) => f.moveDictSource(f.dictSources[i].id, delta))}>
-        {f.dictSources.map((ds, idx) => {
+        {f.dictSources.map((ds) => {
           const count = f.cacheStats[ds.id] ?? 0;
           const isOff = ds.mode === "off";
           return (
             <div key={ds.id} className={`${s.accItem}${isOff ? ` ${s.off}` : ""}`}>
               <div className={s.dictRow}>
-                <div className={s.orderBtns}>
-            <span draggable className={s.grip} title="拖动排序，也可使用上下箭头" aria-hidden />
-                  <button
-                    type="button"
-                    className={s.orderBtn}
-                    disabled={f.loadFailed || idx === 0}
-                    title="上移优先级"
-                    aria-label="上移优先级"
-                    onClick={() => f.moveDictSource(ds.id, -1)}
-                  >
-                    ↑
-                  </button>
-                  <button
-                    type="button"
-                    className={s.orderBtn}
-                    disabled={f.loadFailed || idx === f.dictSources.length - 1}
-                    title="下移优先级"
-                    aria-label="下移优先级"
-                    onClick={() => f.moveDictSource(ds.id, 1)}
-                  >
-                    ↓
-                  </button>
-                </div>
+                <SortGrip disabled={f.loadFailed} />
                 <div className={s.dictInfo}>
                   <div className={s.dictName}>{SOURCE_LABELS[ds.id] ?? ds.id}</div>
                   <div className={s.dictSub}>
@@ -766,18 +675,15 @@ export default function TranslateTab({ f, jump }: { f: ConfigForm; jump?: { tab:
         </button>
       </div>
       <div className={s.accList} {...sortable((i, delta) => f.moveSentenceSource(f.sentenceOrder[i], delta))}>
-        {f.sentenceOrder.map((key, idx) => {
+        {f.sentenceOrder.map((key) => {
           if (key === "niutrans") {
             return (
               <NiutransRow
                 key="niutrans"
                 config={f.niutrans}
-                index={idx}
-                total={f.sentenceOrder.length}
                 open={expandedKey === "niutrans"}
                 disabled={f.loadFailed}
                 onToggleOpen={() => toggleExpand("niutrans")}
-                onMove={(dir) => f.moveSentenceSource("niutrans", dir)}
                 onSave={f.updateNiutrans}
               />
             );
@@ -791,12 +697,9 @@ export default function TranslateTab({ f, jump }: { f: ConfigForm; jump?: { tab:
               <CustomDeeplRow
                 key={key}
                 item={item}
-                index={idx}
-                total={f.sentenceOrder.length}
                 open={expandedKey === key}
                 disabled={f.loadFailed}
                 onToggleOpen={() => toggleExpand(key)}
-                onMove={(dir) => f.moveSentenceSource(key, dir)}
                 onSave={f.updateCustomDeepl}
                 onRemove={() => {
                   if (expandedKey === key) setExpandedKey(null);
@@ -811,29 +714,7 @@ export default function TranslateTab({ f, jump }: { f: ConfigForm; jump?: { tab:
             return (
               <div key="deepl" className={`${s.accItem}${on ? "" : ` ${s.off}`}`}>
                 <div className={s.dictRow}>
-                  <div className={s.orderBtns}>
-            <span draggable className={s.grip} title="拖动排序，也可使用上下箭头" aria-hidden />
-                    <button
-                      type="button"
-                      className={s.orderBtn}
-                      disabled={f.loadFailed || idx === 0}
-                      title="上移优先级"
-                      aria-label="上移优先级"
-                      onClick={() => f.moveSentenceSource("deepl", -1)}
-                    >
-                      ↑
-                    </button>
-                    <button
-                      type="button"
-                      className={s.orderBtn}
-                      disabled={f.loadFailed || idx === f.sentenceOrder.length - 1}
-                      title="下移优先级"
-                      aria-label="下移优先级"
-                      onClick={() => f.moveSentenceSource("deepl", 1)}
-                    >
-                      ↓
-                    </button>
-                  </div>
+                  <SortGrip disabled={f.loadFailed} />
                   <div className={s.dictInfo}>
                     <div className={s.dictName}>{SOURCE_LABELS.deepl}</div>
                     <div className={s.dictSub}>官方免费 · 免 Key（有 IP 频控）</div>
