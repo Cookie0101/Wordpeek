@@ -340,9 +340,10 @@ pub fn save_appearance(
     app: AppHandle,
     state: State<SharedConfig>,
     appearance: AppearanceConfig,
+    theme: Option<String>,
 ) -> Result<AppearanceConfig, String> {
     let normalized = validate_and_normalize(appearance)?;
-    translate::save_appearance_config(&app, &state, normalized.clone())?;
+    translate::save_appearance_config(&app, &state, normalized.clone(), theme)?;
     let _ = app.emit("appearance-changed", &normalized);
     Ok(normalized)
 }
@@ -354,7 +355,7 @@ pub fn reset_appearance(
     state: State<SharedConfig>,
 ) -> Result<AppearanceConfig, String> {
     let defaults = AppearanceConfig::default();
-    translate::save_appearance_config(&app, &state, defaults.clone())?;
+    translate::save_appearance_config(&app, &state, defaults.clone(), None)?;
     let _ = app.emit("appearance-changed", &defaults);
     Ok(defaults)
 }

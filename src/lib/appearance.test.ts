@@ -1,3 +1,4 @@
+import { capturePreset } from "./appearancePresets.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -384,4 +385,23 @@ test("静态回归守卫：index.html 与 CSS 完整保留透明浮层防黑框�
     settingsCss.includes(':root:not([data-transparent="true"])'),
     "Settings 自定义背景层必须限定 :root:not([data-transparent=\"true\"])"
   );
+});
+
+test("预设保留主题、色值和图片透明度，不受后续修改影响", () => {
+  const cfg = normalizeAppearance({
+    palette: "custom", custom_accent: "#13895F",
+    bg_style: "image", bg_image: "data:image/png;base64,AA==", bg_opacity: 0.34,
+  });
+  const preset = capturePreset("  夜读  ", "dark", cfg);
+  assert.equal(preset.name, "夜读");
+  assert.equal(preset.theme, "dark");
+  assert.deepEqual(preset.appearance, cfg);
+  cfg.bg_opacity = 0.12;
+  assert.equal(preset.appearance.bg_opacity, 0.34);
+});
+
+test("非图片预设不保存隐藏的旧背景图，也不修改原配置", () => {
+  const cfg = { ...DEFAULT_APPEARANCE, bg_image: "data:image/png;base64,AA==" };
+  assert.equal(capturePreset("纯色", "system", cfg).appearance.bg_image, null);
+  assert.ok(cfg.bg_image);
 });

@@ -48,8 +48,8 @@ export function saveHistoryEnabled(enabled: boolean) {
 }
 
 /** 保存外观配色与窗口背景配置，后端校验落盘并广播 appearance-changed */
-export function saveAppearance(appearance: AppearanceConfig) {
-  return invoke<AppearanceConfig>("save_appearance", { appearance });
+export function saveAppearance(appearance: AppearanceConfig, theme: "system" | "light" | "dark") {
+  return invoke<AppearanceConfig>("save_appearance", { appearance, theme });
 }
 
 /** 一键恢复默认外观配色与背景，后端落盘并广播 appearance-changed */

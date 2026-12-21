@@ -49,12 +49,13 @@ const syncVisualConfig = () =>
 
 syncVisualConfig();
 // 设置页改了主题或外观后，已存在的常规窗口下次获得焦点时兜底同步
-window.addEventListener("focus", syncVisualConfig);
+// 设置窗口自己维护最新草稿，忽略自身写入的延迟回播。
+if (currentPage !== "settings") window.addEventListener("focus", syncVisualConfig);
 watchTheme();
 
 // 实时监听主题与外观广播事件（透明浮层窗口严禁应用任何背景/表面自定义）
 listen<AppearanceConfig>("appearance-changed", (e) => {
-  if (transparentOverlay) return;
+  if (transparentOverlay || currentPage === "settings") return;
   appearance = e.payload ?? DEFAULT_APPEARANCE;
   applyAppearance(appearance, {
     mode: getResolvedTheme(),
@@ -63,6 +64,7 @@ listen<AppearanceConfig>("appearance-changed", (e) => {
 }).catch(() => {});
 
 listen<Theme>("theme-changed", (e) => {
+  if (currentPage === "settings") return;
   theme = e.payload ?? "system";
   applyTheme(theme);
 }).catch(() => {});

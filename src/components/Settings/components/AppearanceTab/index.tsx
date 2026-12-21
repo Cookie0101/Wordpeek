@@ -1,406 +1,229 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ConfigForm } from "../../../../hooks/useConfigForm";
-import { getResolvedTheme, type Theme } from "../../../../lib/theme";
 import {
-  BASE_INK_TOKENS,
-  BG_STYLES,
-  MAX_BG_OPACITY,
-  MIN_BG_OPACITY,
-  PALETTE_PRESETS,
-  applyAppearance,
-  clampBgOpacity,
-  isValidHexColor,
-  normalizeHexColor,
-  resolveAppearanceTokens,
-  type AppearanceConfig,
-  type BgStyle,
-  type ResolvedTheme,
+  BASE_INK_TOKENS, BG_STYLES, MAX_BG_OPACITY, MIN_BG_OPACITY,
+  PALETTE_PRESETS, normalizeHexColor, resolveAppearanceTokens,
+  type AppearanceConfig, type ResolvedTheme, type ThemeMode,
 } from "../../../../lib/appearance";
-import s from "../../index.module.css";
+import { capturePreset, deletePreset, listPresets, savePreset, type AppearancePreset } from "../../../../lib/appearancePresets";
 import a from "./index.module.css";
+import shared from "../../index.module.css";
 
-const THEME_OPTIONS: { id: Theme; label: string; desc: string }[] = [
-  { id: "system", label: "跟随系统", desc: "自动适配" },
-  { id: "light", label: "亮色", desc: "清爽纸面" },
-  { id: "dark", label: "暗色", desc: "深灰护眼" },
-];
-
-function PreviewMiniCard({
-  cfg,
-  mode,
-  title,
-}: {
-  cfg: AppearanceConfig;
-  mode: ResolvedTheme;
-  title: string;
-}) {
-  const tokens = useMemo(() => resolveAppearanceTokens(cfg, mode), [cfg, mode]);
+const themes = { system: "跟随系统", light: "浅色", dark: "深色" };
+const panels = ["主题与配色", "窗口背景", "我的预设"] as const;
+function Preview({ cfg, mode }: { cfg: AppearanceConfig; mode: ResolvedTheme }) {
+  const t = resolveAppearanceTokens(cfg, mode);
   const ink = BASE_INK_TOKENS[mode];
-  const border = mode === "dark" ? "#2F3238" : "#E6E8EC";
-
   return (
-    <div className={a.previewCol}>
-      <div className={a.previewLabel}>{title}</div>
-      <div
-        className={a.previewCard}
-        style={{
-          backgroundColor: tokens.paper,
-          borderColor: border,
-          color: ink.ink,
-        }}
-      >
-        <div
-          className={a.previewBgLayer}
-          style={{
-            backgroundImage: tokens.bgLayer,
-            opacity: Number(tokens.bgOpacity) || 0,
-          }}
-        />
-        <div className={a.previewHead}>
-          <span className={a.previewBrand} style={{ color: ink.ink2 }}>
-            Wordpeek
-            <span
-              className={a.previewBeta}
-              style={{
-                backgroundColor: tokens.accentWash,
-                color: tokens.accent,
-              }}
-            >
-              beta
-            </span>
-          </span>
-          <span
-            className={a.previewSource}
-            style={{
-              backgroundColor: tokens.wash,
-              color: ink.ink3,
-            }}
-          >
-            有道词典
-          </span>
-        </div>
-        <div className={a.previewWord}>
-          <span className={a.previewHeadword}>serendipity</span>
-          <span className={a.previewPhonetic} style={{ color: ink.ink3 }}>
-            /ˌserənˈdɪpəti/
-          </span>
-        </div>
-        <div className={a.previewSense} style={{ color: ink.ink }}>
-          <span className={a.previewPos} style={{ color: ink.ink3 }}>
-            n.
-          </span>
-          意外发现珍奇事物的本领
-        </div>
-        <div className={a.previewChips}>
-          <span
-            className={a.previewTag}
-            style={{
-              borderColor: tokens.accentLine,
-              color: tokens.accent,
-              backgroundColor: tokens.accentWash,
-            }}
-          >
-            CET6
-          </span>
-          <span
-            className={a.previewBtn}
-            style={{
-              backgroundColor: tokens.accentSolid,
-              color: tokens.onAccent,
-            }}
-          >
-            查词
-          </span>
-        </div>
+    <div className={a.preview} style={{ backgroundColor: t.paper, color: ink.ink }}>
+      <div className={a.layer} style={{ backgroundImage: t.bgLayer, opacity: Number(t.bgOpacity) || 0 }} />
+      <div className={a.line}>
+        <span className={a.mode} style={{ color: ink.ink2 }}>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden>
+            {mode === "light" ? <><circle cx="8" cy="8" r="3"/><path d="M8 1v1M8 14v1M1 8h1M14 8h1M3 3l1 1m8 8 1 1M3 13l1-1m8-8 1-1"/></>
+              : <path d="M14 10A6.2 6.2 0 0 1 6 2a6.3 6.3 0 1 0 8 8Z"/>}
+          </svg>
+          {themes[mode]}预览
+        </span>
+        <span className={a.tag} style={{ color: t.accent, background: t.accentWash }}>有道词典</span>
       </div>
+      <strong>serendipity</strong>
+      <span className={a.phonetic} style={{ color: ink.ink2 }}>/ˌserənˈdɪpəti/</span>
+      <div className={a.sense}><i style={{ color: t.accent }}>n.</i> 意外发现美好事物的运气</div>
     </div>
   );
 }
 
-/** 「外观」设置页：亮暗模式、6 套精选配色 + 自定义强调色、5 种背景风格 + 本地背景图与透明度、浅/深双卡实时预览、一键恢复默认 */
 export default function AppearanceTab({ f }: { f: ConfigForm }) {
-  const { appearance } = f;
-  const [hexDraft, setHexDraft] = useState(appearance.custom_accent ?? "#2B5CFF");
-  const [hexError, setHexError] = useState("");
-  const [opacityDraft, setOpacityDraft] = useState(appearance.bg_opacity);
-  const debounceRef = useRef<number | undefined>(undefined);
+  const { appearance: cfg, updateAppearance: update } = f;
+  const [panel, setPanel] = useState<number>(0);
+  const [custom, setCustom] = useState(cfg.palette === "custom");
+  const [hex, setHex] = useState(cfg.custom_accent ?? "#2B5CFF");
+  const [hexError, setHexError] = useState(false);
+  const [hover, setHover] = useState<AppearanceConfig["palette"] | null>(null);
+  const [presets, setPresets] = useState<AppearancePreset[]>([]);
+  const [name, setName] = useState("");
+  const [confirm, setConfirm] = useState<{ action: "delete" | "replace"; name: string } | null>(null);
+  const [notice, setNotice] = useState("");
+  const [failure, setFailure] = useState("");
+  const [working, setWorking] = useState(false);
+  const [ready, setReady] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const preview = hover ? { ...cfg, palette: hover } : cfg;
+  const busy = f.loadFailed || f.pickingBgImage;
+  const swatch = (c: AppearanceConfig) => PALETTE_PRESETS.find(p => p.id === c.palette)?.swatch ?? c.custom_accent ?? "#2B5CFF";
 
   useEffect(() => {
-    if (appearance.custom_accent) {
-      setHexDraft(appearance.custom_accent);
-    }
-  }, [appearance.custom_accent]);
-
-  useEffect(() => {
-    setOpacityDraft(appearance.bg_opacity);
-  }, [appearance.bg_opacity]);
-
-  useEffect(() => {
-    return () => {
-      if (debounceRef.current !== undefined) clearTimeout(debounceRef.current);
-    };
+    let live = true;
+    listPresets().then(rows => {
+      if (live) { setPresets(rows); setReady(true); }
+    }).catch(() => { if (live) setFailure("无法读取本机预设，请检查存储权限。"); });
+    return () => { live = false; };
   }, []);
 
-  const commitCustomHex = (raw: string) => {
-    const trimmed = raw.trim();
-    const withHash = trimmed.startsWith("#") ? trimmed : `#${trimmed}`;
-    if (!isValidHexColor(withHash)) {
-      setHexError("请输入 6 位十六进制色值，如 #2B5CFF");
+  useEffect(() => {
+    setHex(cfg.custom_accent ?? "#2B5CFF");
+    setHexError(false);
+  }, [cfg.custom_accent, cfg.palette]);
+
+  const switchPanel = (index: number) => {
+    setPanel(index);
+    setConfirm(null);
+    setHover(null);
+    setNotice("");
+    setCustom(cfg.palette === "custom");
+  };
+
+  const store = async (action: "add" | "replace" | "delete", key: string) => {
+    if (!key || working || !ready) return;
+    if (action === "add" && presets.some(p => p.name === key)) {
+      setConfirm({ action: "replace", name: key });
       return;
     }
-    const normalized = normalizeHexColor(withHash)!;
-    setHexError("");
-    setHexDraft(normalized);
-    void f.updateAppearance({ palette: "custom", custom_accent: normalized });
+    setWorking(true);
+    setFailure("");
+    setNotice("");
+    try {
+      if (action === "delete") await deletePreset(key);
+      else await savePreset(capturePreset(key, f.theme, cfg), action === "replace");
+      setPresets(await listPresets());
+      setNotice(action === "delete" ? "预设已删除" : "预设已保存");
+      setConfirm(null);
+      setName("");
+    } catch {
+      setFailure("预设操作失败，请检查本机可用空间后重试。");
+    } finally {
+      setWorking(false);
+    }
   };
 
-  const handleColorPicker = (hex: string) => {
-    const normalized = normalizeHexColor(hex);
-    if (!normalized) return;
-    setHexError("");
-    setHexDraft(normalized);
-    applyAppearance(
-      { ...appearance, palette: "custom", custom_accent: normalized },
-      { mode: getResolvedTheme() }
-    );
-    if (debounceRef.current !== undefined) clearTimeout(debounceRef.current);
-    debounceRef.current = window.setTimeout(() => {
-      void f.updateAppearance({ palette: "custom", custom_accent: normalized });
-    }, 100);
+  const applyHex = () => {
+    const raw = hex.trim();
+    const next = normalizeHexColor(raw.startsWith("#") ? raw : "#" + raw);
+    setHexError(!next);
+    if (next) {
+      setHex(next);
+      void update({ palette: "custom", custom_accent: next });
+    }
   };
-
-  const handleBgStylePick = (styleId: BgStyle) => {
-    if (f.loadFailed) return;
-    void f.updateAppearance({ bg_style: styleId });
-  };
-
-  const handleOpacityInput = (pct: number) => {
-    const next = clampBgOpacity(pct / 100);
-    setOpacityDraft(next);
-    applyAppearance({ ...appearance, bg_opacity: next }, { mode: getResolvedTheme() });
-    if (debounceRef.current !== undefined) clearTimeout(debounceRef.current);
-    debounceRef.current = window.setTimeout(() => {
-      void f.updateAppearance({ bg_opacity: next });
-    }, 80);
-  };
-
-  const previewConfig: AppearanceConfig = {
-    ...appearance,
-    bg_opacity: opacityDraft,
-  };
-
-  const colorPickerValue = normalizeHexColor(hexDraft) ?? appearance.custom_accent ?? "#2B5CFF";
-  const showImagePanel = appearance.bg_style === "image" || Boolean(appearance.bg_image);
-  const opacityPercent = Math.round(opacityDraft * 100);
 
   return (
-    <>
-      <div className={s.groupTitle}>主题模式</div>
-      <div className={a.themeGrid} role="group" aria-label="主题模式">
-        {THEME_OPTIONS.map((opt) => {
-          const active = f.theme === opt.id;
-          return (
-            <button
-              key={opt.id}
-              type="button"
-              className={a.themeCard + (active ? ` ${a.active}` : "")}
-              aria-pressed={active}
-              onClick={() => f.changeTheme(opt.id)}
-            >
-              <span className={a.themeCardTitle}>{opt.label}</span>
-              <span className={a.themeCardDesc}>{opt.desc}</span>
-            </button>
-          );
-        })}
+    <section className={a.page} aria-label="外观">
+      <header className={a.line}>
+        <h2>外观</h2>
+        <span className={a.status} role="status">{f.savingAppearance ? "正在保存…" : f.saved && !f.saveError ? "已自动保存" : ""}</span>
+        <button className={a.plain} disabled={busy || f.isDefaultAppearance} onClick={() => {
+          setCustom(false); setHexError(false); setNotice(""); void f.resetAppearanceConfig();
+        }}>恢复默认</button>
+        <button className={a.primary} disabled={busy || working} onClick={() => {
+          switchPanel(2);
+          requestAnimationFrame(() => { nameRef.current?.focus(); nameRef.current?.select(); });
+        }}>＋ 保存预设</button>
+      </header>
+      <div className={a.previews} aria-label="实时预览">
+        <Preview cfg={preview} mode="light" />
+        <Preview cfg={preview} mode="dark" />
       </div>
-
-      <div className={s.groupTitle}>主题配色</div>
-      <div className={s.accList}>
-        <div className={a.paletteGrid} role="group" aria-label="精选配色预设">
-          {PALETTE_PRESETS.map((preset) => {
-            const active = appearance.palette === preset.id;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                disabled={f.loadFailed}
-                className={a.paletteCard + (active ? ` ${a.active}` : "")}
-                aria-pressed={active}
-                onClick={() => {
-                  setHexError("");
-                  void f.updateAppearance({ palette: preset.id });
-                }}
-              >
-                <span className={a.swatchDot} style={{ backgroundColor: preset.swatch }} aria-hidden />
-                <span className={a.paletteMeta}>
-                  <span className={a.paletteName}>{preset.name}</span>
-                  <span className={a.paletteHint}>{preset.hint}</span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className={a.customRow}>
-          <div className={a.customHead}>
-            <span className={a.customTitle}>自定义强调色</span>
-            {appearance.palette === "custom" && <span className={a.customBadge}>已启用</span>}
-          </div>
-          <div className={a.customControls}>
-            <label className={a.colorPickerWrap} title="点选自定义颜色">
-              <input
-                type="color"
-                className={a.colorPicker}
-                value={colorPickerValue}
-                disabled={f.loadFailed}
-                aria-label="自定义强调色取色器"
-                onChange={(e) => handleColorPicker(e.target.value)}
-              />
-            </label>
-            <input
-              type="text"
-              className={a.hexInput}
-              value={hexDraft}
-              maxLength={7}
-              spellCheck={false}
-              disabled={f.loadFailed}
-              placeholder="#2B5CFF"
-              aria-label="十六进制强调色"
-              onChange={(e) => {
-                setHexDraft(e.target.value);
-                if (hexError) setHexError("");
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") commitCustomHex(hexDraft);
-              }}
-              onBlur={() => {
-                if (hexDraft.trim() && hexDraft.trim().toUpperCase() !== appearance.custom_accent) {
-                  if (isValidHexColor(hexDraft.trim())) commitCustomHex(hexDraft);
-                }
-              }}
-            />
-            <button
-              type="button"
-              className={s.updateBtn}
-              disabled={f.loadFailed}
-              onClick={() => commitCustomHex(hexDraft)}
-            >
-              应用
-            </button>
-          </div>
-          {hexError && <div className={a.inlineError}>{hexError}</div>}
-        </div>
+      <div className={shared.tabs} role="group" aria-label="外观选项">
+        {panels.map((label, i) => <button key={label} aria-label={label} aria-pressed={panel === i} onClick={() => switchPanel(i)}>
+          {label}{i === 2 && !!presets.length && <small>{presets.length}</small>}
+        </button>)}
       </div>
-
-      <div className={`${s.groupTitle} ${a.sectionGap}`}>窗口背景</div>
-      <div className={s.accList}>
-        <div className={a.bgGrid} role="group" aria-label="背景风格">
-          {BG_STYLES.map((st) => {
-            const active = appearance.bg_style === st.id;
-            return (
-              <button
-                key={st.id}
-                type="button"
-                disabled={f.loadFailed}
-                className={a.bgCard + (active ? ` ${a.active}` : "")}
-                aria-pressed={active}
-                onClick={() => handleBgStylePick(st.id)}
-              >
-                <span className={`${a.bgThumb} ${a[`bgThumb_${st.id}`]}`} aria-hidden />
-                <span className={a.bgMeta}>
-                  <span className={a.bgName}>{st.name}</span>
-                  <span className={a.bgDesc}>{st.desc}</span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {showImagePanel && (
-          <div className={a.imagePanel}>
-            <div className={a.imageRow}>
-              <div className={a.imageThumbBox}>
-                {appearance.bg_image ? (
-                  <img src={appearance.bg_image} alt="自定义背景预览" className={a.imageThumb} />
-                ) : (
-                  <span className={a.imageEmpty}>未选图片</span>
-                )}
-              </div>
-              <div className={a.imageActions}>
-                <div className={a.imageBtnRow}>
-                  <button
-                    type="button"
-                    className={s.updateBtn}
-                    disabled={f.loadFailed || f.pickingBgImage}
-                    onClick={() => void f.pickBgImage()}
-                  >
-                    {f.pickingBgImage ? "处理中…" : appearance.bg_image ? "更换图片" : "选择图片"}
-                  </button>
-                  <button
-                    type="button"
-                    className={s.updateBtn}
-                    disabled={f.loadFailed || !appearance.bg_image}
-                    onClick={() => void f.clearBgImage()}
-                  >
-                    清除图片
-                  </button>
-                </div>
-                <div className={a.imageHint}>
-                  支持 PNG / JPG / WebP，自动等比缩放至 1280px 内并本地保存
-                </div>
-              </div>
+      {f.saveError && <div role="alert" className={a.error}>{f.saveError}</div>}
+      <div className={a.scroll} key={panel}>
+        {panel === 0 && <>
+          <div className={a.row}>
+            <b>主题模式</b>
+            <div className={a.segment} role="group" aria-label="主题模式">
+              {(Object.keys(themes) as ThemeMode[]).map(id =>
+                <button key={id} disabled={busy} aria-pressed={f.theme === id} onClick={() => f.changeTheme(id)}>{themes[id]}</button>)}
             </div>
-
-            <label className={a.sliderRow}>
-              <span className={a.sliderHead}>
-                <span>背景图层不透明度</span>
-                <span className={a.sliderVal}>{opacityPercent}%</span>
-              </span>
-              <input
-                type="range"
-                className={a.slider}
-                min={Math.round(MIN_BG_OPACITY * 100)}
-                max={Math.round(MAX_BG_OPACITY * 100)}
-                step={1}
-                value={opacityPercent}
-                disabled={f.loadFailed}
-                onChange={(e) => handleOpacityInput(Number(e.target.value))}
-              />
-            </label>
           </div>
-        )}
+          <div className={a.row}>
+            <b>强调色</b>
+            <div className={a.colors} onMouseLeave={() => setHover(null)}>
+              {PALETTE_PRESETS.map(p => <button key={p.id} title={p.name + " · " + p.hint} aria-label={p.name}
+                aria-pressed={cfg.palette === p.id} disabled={busy} style={{ backgroundColor: p.swatch }}
+                onMouseEnter={() => setHover(p.id)} onClick={() => {
+                  setCustom(false); setHover(null); setHexError(false); void update({ palette: p.id });
+                }}>{cfg.palette === p.id && "✓"}</button>)}
+              <button className={a.plus} aria-label="自定义强调色" title="自定义强调色" aria-expanded={custom}
+                aria-pressed={cfg.palette === "custom"} disabled={busy} onMouseEnter={() => setHover(null)}
+                style={cfg.palette === "custom" ? { backgroundColor: swatch(cfg), color: "white" } : undefined}
+                onClick={() => setCustom(!custom)}>＋</button>
+            </div>
+          </div>
+          {!custom && <div className={a.summary}>
+            {PALETTE_PRESETS.find(p => p.id === preview.palette)?.name ?? "自定义"} · {swatch(preview)}
+            <span>悬停预览，点击应用</span>
+          </div>}
+          {custom && <div className={a.row}>
+            <b>自定义</b>
+            <input className={a.picker} type="color" value={cfg.custom_accent ?? "#2B5CFF"} aria-label="选择颜色"
+              disabled={busy} onChange={e => { setHexError(false); void update({ palette: "custom", custom_accent: e.target.value }); }} />
+            <input className={a.hex} aria-label="十六进制色值" spellCheck={false} maxLength={7} value={hex}
+              onChange={e => { setHex(e.target.value); setHexError(false); }}
+              onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) applyHex(); }} />
+            <button className={a.secondary} disabled={busy} onClick={applyHex}>应用</button>
+          </div>}
+          {custom && hexError && <div className={a.error} role="alert">请输入六位色值，如 #2B5CFF</div>}
+        </>}
+        {panel === 1 && <>
+          <div className={a.backgrounds}>
+            {BG_STYLES.map(bg => {
+              const t = resolveAppearanceTokens({ ...cfg, bg_style: bg.id }, "light");
+              return <button key={bg.id} aria-label={bg.name} title={bg.desc} aria-pressed={cfg.bg_style === bg.id} disabled={busy}
+                onClick={() => void update({ bg_style: bg.id })}>
+                <span style={{ backgroundColor: t.paper, backgroundImage: t.bgLayer }}>
+                  {bg.id === "image" && !cfg.bg_image ? "＋" : ""}
+                </span>{bg.name}
+              </button>;
+            })}
+          </div>
+          {cfg.bg_style === "image" && <>
+            <div className={a.line}>
+              <button className={a.secondary} disabled={busy} onClick={() => void f.pickBgImage()}>
+                {f.pickingBgImage ? "处理中…" : cfg.bg_image ? "更换图片" : "选择图片"}
+              </button>
+              {cfg.bg_image && <button className={a.plain} disabled={busy} onClick={() => void f.clearBgImage()}>移除图片</button>}
+              <span className={a.hint}>PNG、JPG、WebP · 仅保存在本机</span>
+            </div>
+            {cfg.bg_image && <label className={a.row}>不透明度
+              <input type="range" min={MIN_BG_OPACITY * 100} max={MAX_BG_OPACITY * 100} step={1}
+                value={Math.round(cfg.bg_opacity * 100)} disabled={busy}
+                onChange={e => void update({ bg_opacity: Number(e.target.value) / 100 })} />
+              <output>{Math.round(cfg.bg_opacity * 100)}%</output>
+            </label>}
+          </>}
+        </>}
+        {panel === 2 && <>
+          <form className={a.line} onSubmit={e => { e.preventDefault(); void store("add", name.trim()); }}>
+            <input ref={nameRef} aria-label="预设名称" placeholder="为当前外观命名" maxLength={32} value={name}
+              onChange={e => { setName(e.target.value); setConfirm(null); setNotice(""); }} />
+            <button className={a.primary} disabled={!ready || busy || working || !name.trim()}>保存当前外观</button>
+          </form>
+          {failure && <div className={a.error} role="alert">{failure}</div>}
+          {confirm ? <div className={a.row}>
+            <span className={a.ellipsis} title={confirm.name}>{confirm.action === "replace" ? "覆盖" : "删除"}「{confirm.name}」？</span>
+            <button className={a.plain} disabled={working} onClick={() => setConfirm(null)}>取消</button>
+            <button className={a.danger} disabled={working} onClick={() => void store(confirm.action, confirm.name)}>
+              {confirm.action === "replace" ? "确认覆盖" : "确认删除"}
+            </button>
+          </div> : <div className={a.hint} role="status">{notice || "保存主题、配色和背景，随时在本机切换。"}</div>}
+          {presets.map(p => <div className={a.item} key={p.name}>
+            <span className={a.dot} style={{ backgroundColor: swatch(p.appearance) }} />
+            <strong className={a.ellipsis} title={p.name}>{p.name}</strong>
+            <span className={a.hint}>{themes[p.theme]} · {BG_STYLES.find(bg => bg.id === p.appearance.bg_style)?.name}</span>
+            <button className={a.secondary} disabled={busy || working} onClick={() => {
+              setConfirm(null); setNotice(""); void update(p.appearance, p.theme);
+            }}>应用</button>
+            <button className={a.plain} disabled={working} onClick={() => {
+              setConfirm({ action: "delete", name: p.name });
+              nameRef.current?.scrollIntoView({ block: "start" });
+            }}>删除</button>
+          </div>)}
+        </>}
       </div>
-
-      <div className={`${s.groupTitle} ${a.sectionGap}`}>实时预览</div>
-      <div className={a.previewGrid}>
-        <PreviewMiniCard cfg={previewConfig} mode="light" title="浅色模式" />
-        <PreviewMiniCard cfg={previewConfig} mode="dark" title="深色模式" />
-      </div>
-
-      <div className={s.hotkeyFooter}>
-        <div className={s.hotkeyStatus}>
-          {f.saveError ? (
-            <span className={s.saveErrorInline}>{f.saveError}</span>
-          ) : f.saved ? (
-            <span className={s.savedTip}>外观已保存并即时生效</span>
-          ) : (
-            <span className={s.guideTip}>
-              仅作用于翻译弹窗、输入窗与设置窗；划词小点与截图遮罩保持纯透明
-            </span>
-          )}
-        </div>
-        <button
-          type="button"
-          className={s.updateBtn}
-          disabled={f.loadFailed || f.isDefaultAppearance}
-          onClick={() => {
-            setHexError("");
-            void f.resetAppearanceConfig();
-          }}
-        >
-          恢复默认
-        </button>
-      </div>
-    </>
+    </section>
   );
 }

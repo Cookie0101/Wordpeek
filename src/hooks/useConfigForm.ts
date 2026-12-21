@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
@@ -14,9 +15,7 @@ import {
   saveHistoryEnabled,
   saveSentenceConfig,
   saveSettings,
-  saveTheme,
   saveAppearance,
-  resetAppearance,
   pickBackgroundImage,
   setSelectionDot as saveSelectionDot,
   getFailedHotkeys,
@@ -122,6 +121,10 @@ export function useConfigForm() {
   const [autostart, setAutostartState] = useState(false);
   const [theme, setTheme] = useState<Theme>("system");
   const [appearance, setAppearance] = useState<AppearanceConfig>(DEFAULT_APPEARANCE);
+  const [savingAppearance, setSavingAppearance] = useState(false);
+  const visual = useRef({ theme, appearance });
+  const persistedVisual = useRef<typeof visual.current | null>(null);
+  const writing = useRef<Promise<void> | null>(null);
   const [pickingBgImage, setPickingBgImage] = useState(false);
   // 一级菜单：上次停留的页面（老配置里可能存着已删掉的 shot/other，按白名单回落）
   const [section, setSection] = useState<SettingsSection>("translate");
@@ -167,7 +170,9 @@ export function useConfigForm() {
           setSelectionDotState(cfg.selection_dot ?? true);
           setHistoryEnabledState(cfg.history_enabled ?? true);
           setTheme(cfg.theme ?? "system");
-          setAppearance(normalizeAppearance(cfg.appearance));
+          const loaded = normalizeAppearance(cfg.appearance);
+          setAppearance(loaded);
+          persistedVisual.current = visual.current = { theme: cfg.theme ?? "system", appearance: loaded };
           const sec = cfg.settings_section;
           if (
             sec === "translate" ||
@@ -212,23 +217,13 @@ export function useConfigForm() {
       else unlistenDot = fn;
     });
 
-    // 外观或主题变化广播时同步表单状态（保证侧栏 ThemeIcons 与外观页实时双向一致）
-    let unlistenAppearance: (() => void) | undefined;
-    listen<AppearanceConfig>("appearance-changed", (e) => {
-      if (!cancelled && e.payload) setAppearance(normalizeAppearance(e.payload));
-    }).then((fn) => {
-      if (cancelled) fn();
-      else unlistenAppearance = fn;
-    });
-
-    let unlistenTheme: (() => void) | undefined;
-    listen<Theme>("theme-changed", (e) => {
-      if (!cancelled && (e.payload === "system" || e.payload === "light" || e.payload === "dark")) {
-        setTheme(e.payload);
-      }
-    }).then((fn) => {
-      if (cancelled) fn();
-      else unlistenTheme = fn;
+    // 关闭时等待最后一帧写入，切换设置子页不会卸载本 hook。
+    const win = getCurrentWindow();
+    const closing = win.onCloseRequested(async (event) => {
+      if (!writing.current || cancelled) return;
+      event.preventDefault();
+      await writing.current;
+      if (!cancelled) await win.close();
     });
 
     // 设置窗常驻打开期间在外部划词后，切回设置页自动刷新各词典缓存词条数
@@ -244,8 +239,7 @@ export function useConfigForm() {
     return () => {
       cancelled = true;
       unlistenDot?.();
-      unlistenAppearance?.();
-      unlistenTheme?.();
+      closing.then((off) => off());
       window.removeEventListener("focus", onFocus);
       if (savedTimerRef.current !== undefined) clearTimeout(savedTimerRef.current);
       if (noticeTimerRef.current !== undefined) clearTimeout(noticeTimerRef.current);
@@ -566,39 +560,49 @@ export function useConfigForm() {
     inputHotkey === DEFAULT_HOTKEYS.inputHotkey &&
     screenshotHotkey === DEFAULT_HOTKEYS.screenshotHotkey;
 
-  // 主题切换统一入口：侧栏底部 ThemeIcons 与外观页实时双向同步并持久化
-  const changeTheme = (next: Theme) => {
-    setTheme(next);
-    setSaveError("");
-    applyTheme(next);
-    if (loadFailed) return;
-    saveTheme(next)
-      .then(() => flashSaved())
-      .catch((e) => setSaveError(String(e)));
+  const showVisual = (next: typeof visual.current) => {
+    const changedTheme = visual.current.theme !== next.theme;
+    visual.current = next;
+    setTheme(next.theme);
+    setAppearance(next.appearance);
+    if (changedTheme) applyTheme(next.theme);
+    applyAppearance(next.appearance, { mode: getResolvedTheme(), onSyncCaption: syncCaptionColor });
   };
 
-  // 外观配色与背景更新：本地先即时预览，异步校验落盘，失败回滚
-  const updateAppearance = async (patch: Partial<AppearanceConfig>) => {
-    if (loadFailed) return false;
-    const prev = appearance;
-    const next = normalizeAppearance({ ...appearance, ...patch });
-    setAppearance(next);
+  // 第一笔立即保存。写入期间只保留最新完整快照，避免旧回包覆盖预览。
+  const updateAppearance = (patch: Partial<AppearanceConfig>, mode = visual.current.theme) => {
+    if (loadFailed || !persistedVisual.current) return;
+    showVisual({ theme: mode, appearance: normalizeAppearance({ ...visual.current.appearance, ...patch }) });
     setSaveError("");
-    applyAppearance(next, { mode: getResolvedTheme(), onSyncCaption: syncCaptionColor });
-    try {
-      const persisted = await saveAppearance(next);
-      const norm = normalizeAppearance(persisted);
-      setAppearance(norm);
-      applyAppearance(norm, { mode: getResolvedTheme(), onSyncCaption: syncCaptionColor });
-      flashSaved();
-      return true;
-    } catch (err) {
-      setAppearance(prev);
-      applyAppearance(prev, { mode: getResolvedTheme(), onSyncCaption: syncCaptionColor });
-      setSaveError(String(err));
-      return false;
-    }
+    if (writing.current) return writing.current;
+    setSavingAppearance(true);
+    writing.current = Promise.resolve().then(async () => {
+      try {
+        while (visual.current !== persistedVisual.current) {
+          const snapshot = visual.current;
+          try {
+            const saved = await saveAppearance(snapshot.appearance, snapshot.theme);
+            persistedVisual.current = { theme: snapshot.theme, appearance: normalizeAppearance(saved) };
+            if (snapshot === visual.current) {
+              showVisual(persistedVisual.current);
+              flashSaved();
+            }
+          } catch (err) {
+            if (snapshot === visual.current) {
+              showVisual(persistedVisual.current!);
+              setSaveError(String(err));
+            }
+          }
+        }
+      } finally {
+        writing.current = null;
+        setSavingAppearance(false);
+      }
+    });
+    return writing.current;
   };
+
+  const changeTheme = (mode: Theme) => { void updateAppearance({}, mode); };
 
   const pickBgImage = async () => {
     if (loadFailed || pickingBgImage) return;
@@ -621,29 +625,9 @@ export function useConfigForm() {
     await updateAppearance({ bg_style: nextStyle, bg_image: null });
   };
 
-  const resetAppearanceConfig = async () => {
-    if (loadFailed) return;
-    const prev = appearance;
-    setAppearance(DEFAULT_APPEARANCE);
-    setSaveError("");
-    applyAppearance(DEFAULT_APPEARANCE, {
-      mode: getResolvedTheme(),
-      onSyncCaption: syncCaptionColor,
-    });
-    try {
-      const persisted = await resetAppearance();
-      const norm = normalizeAppearance(persisted);
-      setAppearance(norm);
-      applyAppearance(norm, { mode: getResolvedTheme(), onSyncCaption: syncCaptionColor });
-      flashSaved();
-    } catch (err) {
-      setAppearance(prev);
-      applyAppearance(prev, { mode: getResolvedTheme(), onSyncCaption: syncCaptionColor });
-      setSaveError(String(err));
-    }
-  };
+  const resetAppearanceConfig = () => updateAppearance(DEFAULT_APPEARANCE, "system");
 
-  const isDefaultAppearanceState = isDefaultAppearance(appearance);
+  const isDefaultAppearanceState = isDefaultAppearance(appearance) && theme === "system";
 
   return {
     sources,
@@ -674,7 +658,7 @@ export function useConfigForm() {
     historyEnabled, toggleHistoryEnabled,
     autostart, toggleAutostart,
     theme, setTheme, changeTheme,
-    appearance, pickingBgImage,
+    appearance, pickingBgImage, savingAppearance,
     updateAppearance, pickBgImage, clearBgImage, resetAppearanceConfig,
     isDefaultAppearance: isDefaultAppearanceState,
     section, setSection,

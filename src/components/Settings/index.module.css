@@ -97,7 +97,8 @@
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
-  opacity: var(--app-bg-opacity, 0);
+  /* 设置控件保持清晰，双卡预览单独使用实际不透明度。 */
+  opacity: min(var(--app-bg-opacity, 0), 0.10);
 }
 
 /* 内容白卡片：滚动内容在固定柔和背景层之上流畅滑动 */
@@ -179,14 +180,15 @@
   text-align: right;
 }
 
-.aboutText p {
-  margin: 0 0 8px;
-  color: var(--ink-2);
-}
-.aboutText p:first-child {
-  color: var(--ink);
-  font-weight: 600;
-}
+.aboutText { display: flex; align-items: center; gap: 13px; padding: 12px 14px; border-radius: var(--r-md); background: var(--wash); color: var(--ink-2); }
+.aboutText img { border-radius: 10px; }
+.aboutText strong { color: var(--ink); font-size: 18px; }
+.aboutText span { color: var(--accent); background: var(--accent-wash); padding: 2px 6px; border-radius: 5px; margin-left: 8px; font-size: 12px; }
+.configPath { margin-top: 16px; color: var(--ink-2); font-size: 12px; }
+.configPath code { display: block; user-select: text; overflow-wrap: anywhere; }
+.aboutText ~ .updateTip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.aboutText ~ .updateTip .tipText { margin: 0; }
+.aboutText ~ .updateTip .progressTrack { flex-basis: 100%; }
 
 /* 更新检查/权限行：提示文字一行，操作按钮独立一行（上下布局，不做左右分栏） */
 .updateTip {
@@ -864,3 +866,47 @@
   position: relative;
   padding-top: 36px;
 }
+
+.pageTitle {
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 30px;
+  margin: 0 0 12px;
+}
+.pageTitle:has(+ .tabs) { margin-bottom: 4px; }
+.card > .sourcePanel {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 12px 10px 6px 1px;
+  margin: 0 -10px 0 -1px;
+}
+.groupTitle { font-size: 13px; font-weight: 550; }
+.groupHeader .saveBtn {
+  color: var(--on-accent);
+  background: var(--accent-solid);
+  border-color: transparent;
+  padding: 4px 10px;
+}
+.groupHeader .saveBtn:hover:not(:disabled) { background: var(--accent-solid); filter: brightness(1.08); }
+.tabs { display: flex; align-items: center; gap: 20px; border-bottom: 1px solid var(--line); }
+.card .tabs button {
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  background: transparent;
+  border: 0;
+  padding: 9px 1px;
+  cursor: pointer;
+  transition: color 120ms, box-shadow 120ms;
+}
+.card .tabs button:hover, .card .tabs button[aria-pressed=true] { color: var(--accent); }
+.card .tabs button[aria-pressed=true] { box-shadow: inset 0 -2px var(--accent); font-weight: 600; }
+.tabs small { margin-left: 5px; font-size: 11px; }
+
+.sourcePanel .settingRow { padding-block: 8px; }
+.hotkeyFooter { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 9px; }
+.sourcePanel .accList { border-radius: 10px; }
+.navItem { min-height: 32px; }

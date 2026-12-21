@@ -767,15 +767,30 @@ pub(crate) fn save_appearance_config(
     app: &AppHandle,
     state: &State<SharedConfig>,
     appearance: crate::appearance::AppearanceConfig,
+    theme: Option<String>,
 ) -> Result<(), String> {
     let path = config_path(app).ok_or("无法定位配置目录")?;
     let _write = CONFIG_WRITE.lock();
-    let snapshot = {
+    let mut snapshot = state.lock().clone();
+    let previous_theme = snapshot.theme.clone();
+    if let Some(mode) = theme {
+        if !matches!(mode.as_str(), "system" | "light" | "dark") {
+            return Err(format!("未知主题: {mode}"));
+        }
+        snapshot.theme = mode;
+    }
+    snapshot.appearance = appearance;
+    // 预设的模式和外观一起落盘，失败时保持内存和其他窗口不变。
+    write_config(&path, &snapshot)?;
+    {
         let mut guard = state.lock();
-        guard.appearance = appearance;
-        guard.clone()
-    };
-    write_config(&path, &snapshot)
+        guard.appearance = snapshot.appearance;
+        guard.theme.clone_from(&snapshot.theme);
+    }
+    if previous_theme != snapshot.theme {
+        let _ = app.emit("theme-changed", &snapshot.theme);
+    }
+    Ok(())
 }
 
 /// 开关本地查词历史记录：不重注册快捷键，落盘后广播 config-changed
