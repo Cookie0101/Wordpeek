@@ -40,6 +40,21 @@ pub struct AppConfig {
     /// 划词弹窗宽度（逻辑像素）：用户拖拽后落盘，重启恢复；高度自适应不存
     #[serde(default = "default_popup_width")]
     pub popup_width: f64,
+    /// 截图翻译弹窗宽度（逻辑像素）：独立记忆，不再写死 560px
+    #[serde(default = "default_shot_width")]
+    pub shot_width: f64,
+    /// 输入翻译窗口上次尺寸与最大化状态
+    #[serde(default = "default_input_window")]
+    pub input_window: WindowLayout,
+    /// 设置窗口上次尺寸与最大化状态
+    #[serde(default = "default_settings_window")]
+    pub settings_window: WindowLayout,
+    /// 设置窗口左侧导航栏宽度（逻辑像素，可拖动分隔条调节）
+    #[serde(default = "default_settings_nav_width")]
+    pub settings_nav_width: f64,
+    /// 输入翻译窗口宽屏左右分栏比例（原文栏占比，0.28~0.72）
+    #[serde(default = "default_input_split_ratio")]
+    pub input_split_ratio: f64,
     /// 设置窗口上次停留的一级菜单：切页即落盘，重开设置窗口时回到上次页
     #[serde(default = "default_settings_section")]
     pub settings_section: String,
@@ -73,6 +88,36 @@ pub struct AppConfig {
     /// 是否自动记录本地查词历史（关闭时跳过历史写入，不影响生词本增删查改）
     #[serde(default = "default_true")]
     pub history_enabled: bool,
+}
+
+/// 常规可缩放窗口的持久化尺寸与最大化状态（逻辑像素）
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct WindowLayout {
+    pub width: f64,
+    pub height: f64,
+    pub maximized: bool,
+}
+
+impl Default for WindowLayout {
+    fn default() -> Self {
+        Self {
+            width: 640.0,
+            height: 440.0,
+            maximized: false,
+        }
+    }
+}
+
+/// 窗口与分栏布局增量保存载荷：前端按需仅传变更字段，避免互相覆盖
+#[derive(Deserialize, Default, Debug)]
+pub struct LayoutPrefsPatch {
+    pub popup_width: Option<f64>,
+    pub shot_width: Option<f64>,
+    pub input_window: Option<WindowLayout>,
+    pub settings_window: Option<WindowLayout>,
+    pub settings_nav_width: Option<f64>,
+    pub input_split_ratio: Option<f64>,
 }
 
 /// 小牛翻译配置项
@@ -251,6 +296,85 @@ fn default_popup_width() -> f64 {
     400.0
 }
 
+fn default_shot_width() -> f64 {
+    560.0
+}
+
+pub(crate) fn default_input_window() -> WindowLayout {
+    WindowLayout {
+        width: 640.0,
+        height: 440.0,
+        maximized: false,
+    }
+}
+
+pub(crate) fn default_settings_window() -> WindowLayout {
+    WindowLayout {
+        width: 680.0,
+        height: 500.0,
+        maximized: false,
+    }
+}
+
+fn default_settings_nav_width() -> f64 {
+    136.0
+}
+
+fn default_input_split_ratio() -> f64 {
+    0.5
+}
+
+fn clamp_finite(v: f64, min: f64, max: f64, fallback: f64) -> f64 {
+    if v.is_finite() {
+        v.clamp(min, max)
+    } else {
+        fallback
+    }
+}
+
+pub(crate) fn sanitize_window_layout(
+    raw: &WindowLayout,
+    defaults: WindowLayout,
+    min_w: f64,
+    max_w: f64,
+    min_h: f64,
+    max_h: f64,
+) -> WindowLayout {
+    WindowLayout {
+        width: clamp_finite(raw.width, min_w, max_w, defaults.width).round(),
+        height: clamp_finite(raw.height, min_h, max_h, defaults.height).round(),
+        maximized: raw.maximized,
+    }
+}
+
+/// 清洗配置中的窗口与分栏尺寸，防止旧配置/手改配置中的异常数值导致窗口不可见
+pub(crate) fn sanitize_layout_config(cfg: &mut AppConfig) {
+    cfg.popup_width = clamp_finite(cfg.popup_width, 280.0, 960.0, default_popup_width()).round();
+    cfg.shot_width = clamp_finite(cfg.shot_width, 340.0, 1400.0, default_shot_width()).round();
+    cfg.input_window = sanitize_window_layout(
+        &cfg.input_window,
+        default_input_window(),
+        460.0,
+        2400.0,
+        320.0,
+        1800.0,
+    );
+    cfg.settings_window = sanitize_window_layout(
+        &cfg.settings_window,
+        default_settings_window(),
+        560.0,
+        2400.0,
+        420.0,
+        1800.0,
+    );
+    cfg.settings_nav_width =
+        clamp_finite(cfg.settings_nav_width, 108.0, 260.0, default_settings_nav_width()).round();
+    cfg.input_split_ratio =
+        (clamp_finite(cfg.input_split_ratio, 0.28, 0.72, default_input_split_ratio()) * 1000.0)
+            .round()
+            / 1000.0;
+}
+
 fn default_settings_section() -> String {
     "translate".into()
 }
@@ -293,6 +417,11 @@ impl Default for AppConfig {
             input_hotkey: default_input_hotkey(),
             icon_hotkey: default_icon_hotkey(),
             popup_width: default_popup_width(),
+            shot_width: default_shot_width(),
+            input_window: default_input_window(),
+            settings_window: default_settings_window(),
+            settings_nav_width: default_settings_nav_width(),
+            input_split_ratio: default_input_split_ratio(),
             settings_section: default_settings_section(),
             selection_dot: default_selection_dot(),
             dot_guide_shown: false,
@@ -431,6 +560,7 @@ pub fn load_config(app: &AppHandle) -> AppConfig {
     migrate_dict_sources(&mut cfg);
     migrate_sentence_config(&mut cfg);
     crate::appearance::sanitize_loaded(&mut cfg.appearance);
+    sanitize_layout_config(&mut cfg);
     cfg
 }
 
@@ -707,15 +837,82 @@ pub fn save_settings(
 /// 弹窗宽度（拖拽后落盘）：不走 persist——不重注册快捷键、不发 config-changed（不无谓作废对比区缓存）
 #[tauri::command]
 pub fn save_popup_width(app: AppHandle, state: State<SharedConfig>, width: f64) -> Result<(), String> {
+    save_layout_prefs(
+        app,
+        state,
+        LayoutPrefsPatch {
+            popup_width: Some(width),
+            ..Default::default()
+        },
+    )
+}
+
+/// 窗口与分栏布局偏好增量落盘：不重注册快捷键、不发 config-changed，仅在数值真有变化时写盘
+#[tauri::command]
+pub fn save_layout_prefs(
+    app: AppHandle,
+    state: State<SharedConfig>,
+    patch: LayoutPrefsPatch,
+) -> Result<(), String> {
     let path = config_path(&app).ok_or("无法定位配置目录")?;
     let _write = CONFIG_WRITE.lock();
     let snapshot = {
         let mut guard = state.lock();
-        // 高度动画也会触发 resize 事件：宽度没变就不写盘
-        if (guard.popup_width - width).abs() <= 0.5 {
+        let mut changed = false;
+
+        if let Some(w) = patch.popup_width {
+            let next = clamp_finite(w, 280.0, 960.0, guard.popup_width).round();
+            if (guard.popup_width - next).abs() > 0.5 {
+                guard.popup_width = next;
+                changed = true;
+            }
+        }
+        if let Some(w) = patch.shot_width {
+            let next = clamp_finite(w, 340.0, 1400.0, guard.shot_width).round();
+            if (guard.shot_width - next).abs() > 0.5 {
+                guard.shot_width = next;
+                changed = true;
+            }
+        }
+        if let Some(ref win) = patch.input_window {
+            let next = sanitize_window_layout(win, guard.input_window.clone(), 460.0, 2400.0, 320.0, 1800.0);
+            if next.maximized != guard.input_window.maximized
+                || (next.width - guard.input_window.width).abs() > 0.5
+                || (next.height - guard.input_window.height).abs() > 0.5
+            {
+                guard.input_window = next;
+                changed = true;
+            }
+        }
+        if let Some(ref win) = patch.settings_window {
+            let next =
+                sanitize_window_layout(win, guard.settings_window.clone(), 560.0, 2400.0, 420.0, 1800.0);
+            if next.maximized != guard.settings_window.maximized
+                || (next.width - guard.settings_window.width).abs() > 0.5
+                || (next.height - guard.settings_window.height).abs() > 0.5
+            {
+                guard.settings_window = next;
+                changed = true;
+            }
+        }
+        if let Some(nav_w) = patch.settings_nav_width {
+            let next = clamp_finite(nav_w, 108.0, 260.0, guard.settings_nav_width).round();
+            if (guard.settings_nav_width - next).abs() > 0.5 {
+                guard.settings_nav_width = next;
+                changed = true;
+            }
+        }
+        if let Some(ratio) = patch.input_split_ratio {
+            let next = (clamp_finite(ratio, 0.28, 0.72, guard.input_split_ratio) * 1000.0).round() / 1000.0;
+            if (guard.input_split_ratio - next).abs() > 0.002 {
+                guard.input_split_ratio = next;
+                changed = true;
+            }
+        }
+
+        if !changed {
             return Ok(());
         }
-        guard.popup_width = width;
         guard.clone()
     };
     write_config(&path, &snapshot)
@@ -1122,5 +1319,38 @@ mod tests {
         assert!(cfg.history_enabled);
         let cfg_off: AppConfig = serde_json::from_str(r#"{"history_enabled":false}"#).unwrap();
         assert!(!cfg_off.history_enabled);
+    }
+
+    #[test]
+    fn layout_config_defaults_and_sanitization() {
+        let mut cfg: AppConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(cfg.shot_width, 560.0);
+        assert_eq!(cfg.settings_window, default_settings_window());
+        assert_eq!(cfg.input_window, default_input_window());
+        assert_eq!(cfg.settings_nav_width, 136.0);
+        assert_eq!(cfg.input_split_ratio, 0.5);
+
+        cfg.popup_width = 50.0;
+        cfg.shot_width = 9999.0;
+        cfg.settings_nav_width = f64::NAN;
+        cfg.input_split_ratio = 0.05;
+        cfg.settings_window = WindowLayout {
+            width: 100.0,
+            height: 99999.0,
+            maximized: true,
+        };
+        sanitize_layout_config(&mut cfg);
+        assert_eq!(cfg.popup_width, 280.0);
+        assert_eq!(cfg.shot_width, 1400.0);
+        assert_eq!(cfg.settings_nav_width, 136.0);
+        assert_eq!(cfg.input_split_ratio, 0.28);
+        assert_eq!(
+            cfg.settings_window,
+            WindowLayout {
+                width: 560.0,
+                height: 1800.0,
+                maximized: true,
+            }
+        );
     }
 }

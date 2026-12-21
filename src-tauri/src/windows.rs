@@ -79,19 +79,34 @@ pub(crate) fn fit_window(app: AppHandle, label: String, height: f64, viewport: O
     Ok(inner_h)
 }
 
-/// 摆到主屏工作区中央（Dock/菜单栏/任务栏不遮挡）；不用 win.center()：按整屏居中且隐藏时可能 no-op
-fn center_window(win: &tauri::WebviewWindow) {
+/// 摆到主屏工作区中央（Dock/菜单栏/任务栏不遮挡）；不用 win.center()：按整屏居中且隐藏时可能 no-op。
+/// 若上次持久化的尺寸大于当前主屏工作区（如外接大屏切回笔记本屏），先按工作区上限缩进再居中
+fn center_window(win: &tauri::WebviewWindow, min_size: Option<(f64, f64)>) {
     let Ok(Some(mon)) = win.primary_monitor() else {
         return;
     };
     let p = mon.position();
     let s = mon.size();
     let full = (p.x, p.y, s.width as i32, s.height as i32);
-    let rect = geometry::clamp_rect_prefer_work(
+    let Some(rect) = geometry::clamp_rect_prefer_work(
         crate::platform::work_area_at(p.x + full.2 / 2, p.y + full.3 / 2),
         Some(full),
-    );
-    let (Some(rect), Ok(os)) = (rect, win.outer_size()) else {
+    ) else {
+        return;
+    };
+    if let (Ok(inner), Ok(outer), Ok(scale)) = (win.inner_size(), win.outer_size(), win.scale_factor()) {
+        let chrome_w = outer.width.saturating_sub(inner.width) as f64 / scale;
+        let chrome_h = outer.height.saturating_sub(inner.height) as f64 / scale;
+        let (min_w, min_h) = min_size.unwrap_or((120.0, 60.0));
+        let max_w = (rect.2 as f64 / scale - chrome_w - 24.0).max(min_w);
+        let max_h = (rect.3 as f64 / scale - chrome_h - 24.0).max(min_h);
+        let cur_w = inner.width as f64 / scale;
+        let cur_h = inner.height as f64 / scale;
+        if cur_w > max_w + 1.0 || cur_h > max_h + 1.0 {
+            let _ = win.set_size(tauri::LogicalSize::new(cur_w.min(max_w), cur_h.min(max_h)));
+        }
+    }
+    let Ok(os) = win.outer_size() else {
         return;
     };
     let x = rect.0 + (rect.2 - os.width as i32) / 2;
@@ -198,7 +213,7 @@ fn spawn_or_show_window(
                     crate::platform::disable_rounding(&win);
                     let _ = win.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
                 }
-                center_window(&win);
+                center_window(&win, min_size);
             }
             Err(e) => eprintln!("[{owned_label}] 创建窗口失败: {e}"),
         }
@@ -292,34 +307,46 @@ pub(crate) fn set_caption_color(window: tauri::WebviewWindow, bg: String, fg: St
     let _ = (window, bg, fg);
 }
 
-/// 显示设置窗口（齿轮按钮/托盘菜单共用）。点 ✕ 即销毁回收常驻 renderer；一级菜单选择已存配置，重开自动回到上次停留的菜单
+/// 显示设置窗口（齿轮按钮/托盘菜单共用）。点 ✕ 即销毁回收常驻 renderer；
+/// 一级菜单与窗口尺寸/最大化态均持久化，重开自动恢复
 #[tauri::command]
 pub(crate) fn open_settings(app: AppHandle) {
+    let layout = app
+        .state::<crate::translate::SharedConfig>()
+        .lock()
+        .settings_window
+        .clone();
     spawn_or_show_window(
         &app,
         "settings",
         "Wordpeek 设置",
         "/?page=settings",
-        600.0,
-        460.0,
-        None,
-        false,
+        layout.width,
+        layout.height,
+        Some((560.0, 420.0)),
+        true,
         true,
         false,
     );
 }
 
-/// 显示输入翻译窗口（托盘菜单/快捷键共用）。点 ✕ 即销毁，回收常驻 WebView2 renderer（~60MB）
+/// 显示输入翻译窗口（托盘菜单/快捷键共用）。点 ✕ 即销毁，回收常驻 WebView2 renderer（~60MB）；
+/// 支持自由缩放、最大化与上次尺寸恢复
 pub(crate) fn open_input_window(app: &AppHandle) {
     // 先关掉设置窗：输入窗抢前台时 App 激活会把它一起带到卡片下面
     close_settings(app);
+    let layout = app
+        .state::<crate::translate::SharedConfig>()
+        .lock()
+        .input_window
+        .clone();
     spawn_or_show_window(
         app,
         "input",
         "Wordpeek 输入翻译",
         "/?page=input",
-        640.0,
-        440.0,
+        layout.width,
+        layout.height,
         Some((460.0, 320.0)),
         true,
         false,

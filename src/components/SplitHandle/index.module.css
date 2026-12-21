@@ -1,0 +1,75 @@
+.handle {
+  position: relative;
+  flex: 0 0 auto;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+
+.gutter {
+  width: 10px;
+}
+
+.line {
+  width: 18px;
+}
+
+/* line 变体默认画一条安静的 1px 分割线 */
+.line::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: var(--line);
+  transition: background-color var(--dur) var(--ease);
+}
+
+.bar {
+  position: relative;
+  z-index: 1;
+  width: 3px;
+  height: 30px;
+  border-radius: 999px;
+  background: var(--line-strong);
+  opacity: 0;
+  transform: scaleY(0.8);
+  transition:
+    opacity var(--dur) var(--ease),
+    transform var(--dur) var(--ease),
+    background-color var(--dur) var(--ease),
+    height var(--dur) var(--ease);
+}
+
+.handle:hover .bar,
+.handle:focus-visible .bar {
+  opacity: 0.9;
+  transform: scaleY(1);
+}
+
+.handle:hover.line::before,
+.handle:focus-visible.line::before {
+  background: var(--line-strong);
+}
+
+.dragging .bar {
+  opacity: 1;
+  height: 44px;
+  transform: scaleY(1);
+  background: var(--accent);
+}
+
+.dragging.line::before {
+  background: var(--accent-line);
+}
+
+.handle:focus-visible .bar {
+  background: var(--accent);
+}

@@ -115,6 +115,11 @@ export interface AppConfig {
   appearance?: AppearanceConfig;
   selection_dot?: boolean;
   popup_width?: number;
+  shot_width?: number;
+  input_window?: { width: number; height: number; maximized: boolean };
+  settings_window?: { width: number; height: number; maximized: boolean };
+  settings_nav_width?: number;
+  input_split_ratio?: number;
   /** 是否自动记录本地查词历史（默认开启，关闭不影响生词本） */
   history_enabled?: boolean;
 }

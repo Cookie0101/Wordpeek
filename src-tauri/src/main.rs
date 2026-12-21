@@ -269,6 +269,7 @@ fn main() {
             translate::clear_dict_cache,
             translate::save_settings,
             translate::save_popup_width,
+            translate::save_layout_prefs,
             translate::save_settings_section,
             translate::save_theme,
             translate::save_history_enabled,

@@ -3,7 +3,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalSize, PhysicalPosition } from "@tauri-apps/api/dpi";
-import { savePopupWidth } from "../../lib/config";
+import { saveLayoutPrefs } from "../../lib/config";
+import {
+  DEFAULT_SHOT_WIDTH,
+  POPUP_WIDTH_RANGE,
+  SHOT_WIDTH_RANGE,
+  clampNumber,
+} from "../../lib/layout";
 import type { Selection, ShotResult, WordInfo } from "../../types";
 import SenseList from "../SenseList";
 import DictContent from "../DictContent";
@@ -47,9 +53,6 @@ import {
   isCycleCurrent,
   isRequestCurrent,
 } from "../../lib/popupLifecycle";
-
-/** 截图卡固定宽度（逻辑像素）：与输入翻译窗口同宽，原文框才装得下 */
-const SHOT_CARD_WIDTH = 560;
 
 /** 等结果再 show 的最长等待（仅单词）：比它慢就先弹加载态卡片，避免「划了没反应」；
  *  句子翻译慢，不等，立即显示原文 */
@@ -155,19 +158,28 @@ export default function Popup() {
     let unlistenShot: (() => void) | undefined;
     let unlistenResized: (() => void) | undefined;
     let widthTimer: number | undefined;
-    // 截图模式：卡片固定 560 宽且屏幕居中；退出后回到用户拖出来的宽度（不把 560 写进配置）
+    // 划词卡与截图卡各自记住用户拖出来的宽度，互不串扰
     let selWidth = 0;
+    let shotWidth = DEFAULT_SHOT_WIDTH;
 
     // 异步订阅竞态防护：StrictMode 会 挂载→清理→再挂载，listen 的 Promise
     // 若在清理后才 resolve，不判 disposed 的话监听器永远退不掉
     let disposed = false;
 
     const setup = async () => {
-      // 优先读后端持久化的 popup_width，避免启动竞态下 outerSize 尚未恢复就把宽度重置回默认值
+      // 优先读后端持久化的 popup_width / shot_width，避免启动竞态下 outerSize 尚未恢复就重置回默认值
       try {
-        const cfg = await invoke<{ popup_width?: number }>("get_config");
-        if (cfg.popup_width && cfg.popup_width >= 260) {
-          selWidth = cfg.popup_width;
+        const cfg = await invoke<{ popup_width?: number; shot_width?: number }>("get_config");
+        if (cfg.popup_width && cfg.popup_width >= POPUP_WIDTH_RANGE.min) {
+          selWidth = clampNumber(cfg.popup_width, POPUP_WIDTH_RANGE.min, POPUP_WIDTH_RANGE.max, 400);
+        }
+        if (cfg.shot_width && cfg.shot_width >= SHOT_WIDTH_RANGE.min) {
+          shotWidth = clampNumber(
+            cfg.shot_width,
+            SHOT_WIDTH_RANGE.min,
+            SHOT_WIDTH_RANGE.max,
+            DEFAULT_SHOT_WIDTH
+          );
         }
       } catch {
         // 退回窗口当前逻辑宽
@@ -315,10 +327,10 @@ export default function Popup() {
           // 整个定位过程都在隐藏态完成：任何中间态都不该露脸（mouse 只用于挑屏，落点直接算居中）
           await win.hide();
           if (stale()) return;
-          // 先落到截图所在屏（跳屏时 Windows 按该屏缩放重新解释窗口）→ 撑到 560 宽 → 隐藏态量定高度
+          // 先落到截图所在屏（跳屏时 Windows 按该屏缩放重新解释窗口）→ 撑到用户上次截图卡宽 → 隐藏态量定高度
           await centerAt();
           if (stale()) return;
-          await applyWidth(SHOT_CARD_WIDTH, stale);
+          await applyWidth(shotWidth, stale);
           if (stale()) return;
           await new Promise((r) => setTimeout(r, 0));
           if (stale()) return;
@@ -343,21 +355,40 @@ export default function Popup() {
       if (disposed) shot();
       else unlistenShot = shot;
 
-      // 用户拖宽弹窗后防抖落盘；高度动画引发的等宽 resize 被「与上次已存宽度比较」过滤，不频繁写盘
-      let savedWidth = 0;
+      // 用户拖宽弹窗后防抖落盘：划词卡记 popup_width、截图卡记 shot_width；
+      // 高度动画引发的等宽 resize 或最大化态被过滤，不频繁写盘
+      let savedSelWidth = selWidth;
+      let savedShotWidth = shotWidth;
       const resized = await win.onResized(async (e) => {
-        if (inShotModeRef.current) return; // 截图卡宽度固定 560，不写进 popup_width
+        const isShot = inShotModeRef.current;
         const cycle = guardRef.current.lifecycle;
-        const s = await win.scaleFactor();
-        if (disposed || inShotModeRef.current || !isCycleCurrent(guardRef.current, cycle)) return;
-        const w = e.payload.width / s;
+        const [s, maximized] = await Promise.all([
+          win.scaleFactor(),
+          win.isMaximized().catch(() => false),
+        ]);
+        if (disposed || maximized || inShotModeRef.current !== isShot || !isCycleCurrent(guardRef.current, cycle)) return;
+        const rawW = e.payload.width / s;
+        if (rawW < 240) return;
+        if (isShot) {
+          const w = Math.round(clampNumber(rawW, SHOT_WIDTH_RANGE.min, SHOT_WIDTH_RANGE.max, shotWidth));
+          shotWidth = w;
+          if (Math.abs(w - savedShotWidth) <= 0.5) return;
+          if (widthTimer !== undefined) clearTimeout(widthTimer);
+          widthTimer = window.setTimeout(() => {
+            widthTimer = undefined;
+            savedShotWidth = w;
+            saveLayoutPrefs({ shot_width: w }).catch(() => {});
+          }, 500);
+          return;
+        }
+        const w = Math.round(clampNumber(rawW, POPUP_WIDTH_RANGE.min, POPUP_WIDTH_RANGE.max, selWidth));
         selWidth = w;
-        if (Math.abs(w - savedWidth) <= 0.5) return;
+        if (Math.abs(w - savedSelWidth) <= 0.5) return;
         if (widthTimer !== undefined) clearTimeout(widthTimer);
         widthTimer = window.setTimeout(() => {
           widthTimer = undefined;
-          savedWidth = w;
-          savePopupWidth(w).catch(() => {});
+          savedSelWidth = w;
+          saveLayoutPrefs({ popup_width: w }).catch(() => {});
         }, 500);
       });
       if (disposed) resized();

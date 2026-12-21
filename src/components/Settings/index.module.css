@@ -9,7 +9,6 @@
   box-sizing: border-box;
   background: var(--wash);
   padding: 8px;
-  gap: 8px;
   color: var(--ink);
   font: var(--t-body) / 1.65 var(--font-ui);
   display: flex;
@@ -27,11 +26,13 @@
   opacity: calc(var(--app-bg-opacity, 0) * 0.45);
 }
 
-/* 菜单窄而安静：直接坐在窗口底上（无面板、无描边），选中项用抬起面 + 左侧 3px 竖条 */
+/* 菜单窄而安静：直接坐在窗口底上（无面板、无描边），宽度可通过右侧分隔条自由拖动 */
 .nav {
-  width: 110px;
-  flex: 0 0 110px;
-  padding: 14px 8px 0;
+  width: 136px;
+  min-width: 108px;
+  max-width: 260px;
+  flex: 0 0 136px;
+  padding: 14px 4px 0 6px;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -114,11 +115,13 @@
   flex-direction: column;
   overflow-y: auto;
 }
-/* 表单列不拉满窗口宽：600px 窗口里 440 是舒服的阅读宽度 */
+/* 内容列随设置窗自适应扩展；超宽/最大化时居中在舒适阅读宽（860px）内，不再局限于 440px 偏左挤着 */
 .card > * {
   position: relative;
   z-index: 1;
-  max-width: 440px;
+  width: 100%;
+  max-width: 860px;
+  margin-inline: auto;
   /* 不缩：子项被压矮后手风琴展开体会被自身 overflow 裁掉，卡片也涨不出滚动条 */
   flex-shrink: 0;
 }
@@ -846,8 +849,10 @@
   flex: 1 1 auto;
   overflow-y: auto;
   scrollbar-width: thin;
-  padding: 12px 10px 6px 1px;
-  margin: 0 -10px 0 -1px;
+  box-sizing: border-box;
+  padding: 12px 4px 6px 1px;
+  margin-top: 0;
+  margin-bottom: 0;
 }
 .groupTitle { font-size: 13px; font-weight: 550; }
 .groupHeader .saveBtn {

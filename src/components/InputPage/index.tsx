@@ -15,6 +15,16 @@ import DictContent from "../DictContent";
 import DictPop from "../DictPop";
 import GlossaryHits from "../GlossaryHits";
 import { sourceLabel } from "../../lib/sourceLabels";
+import { saveLayoutPrefs } from "../../lib/config";
+import {
+  DEFAULT_INPUT_SPLIT_RATIO,
+  INPUT_SPLIT_RANGE,
+  INPUT_WIDE_BREAKPOINT,
+  clampSplitRatio,
+  ratioFromSplitDrag,
+} from "../../lib/layout";
+import { useWindowLayoutPersistence } from "../../hooks/useWindowLayoutPersistence";
+import SplitHandle from "../SplitHandle";
 import {
   applyCleanup,
   createIdleCleanupState,
@@ -52,16 +62,39 @@ export default function InputPage() {
   const [copiedKey, setCopiedKey] = useState("");
   const copiedTimerRef = useRef<number | undefined>(undefined);
   const layoutRef = useRef<HTMLDivElement | null>(null);
+  const workspaceRef = useRef<HTMLDivElement | null>(null);
   const taRef = useRef<HTMLTextAreaElement | null>(null);
+  const [workspaceWidth, setWorkspaceWidth] = useState(() => Math.max(0, window.innerWidth - 36));
+  const [splitRatio, setSplitRatio] = useState(DEFAULT_INPUT_SPLIT_RATIO);
+  const splitDragStartRef = useRef(DEFAULT_INPUT_SPLIT_RATIO);
+  const splitLatestRef = useRef(DEFAULT_INPUT_SPLIT_RATIO);
   // 请求序号：慢的旧结果返回时丢弃，避免覆盖新查询（同 Popup.tsx 的 seqRef）
   const seqRef = useRef(0);
 
   useEffect(() => {
-    // 窗口由 Rust 按需创建为隐藏态，内容挂好了再自己显示，避免先白屏一下
-    const win = getCurrentWindow();
-    win.show().catch(() => {});
-    win.setFocus().catch(() => {});
+    const el = workspaceRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width;
+      if (w && w > 0) setWorkspaceWidth(w);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
   }, []);
+
+  useWindowLayoutPersistence("input", (cfg) => {
+    const loaded = clampSplitRatio(cfg.input_split_ratio);
+    splitLatestRef.current = loaded;
+    setSplitRatio(loaded);
+  });
+
+  const isWide = workspaceWidth >= INPUT_WIDE_BREAKPOINT;
+  const commitSplitRatio = (next: number) => {
+    const clamped = clampSplitRatio(next);
+    splitLatestRef.current = clamped;
+    setSplitRatio(clamped);
+    saveLayoutPrefs({ input_split_ratio: clamped }).catch(() => {});
+  };
 
   useEffect(() => {
     // 窗口每次被唤到前台都聚焦输入框，省一次点击
@@ -257,8 +290,14 @@ export default function InputPage() {
     <div className={s.layout} ref={layoutRef}>
       {/* macOS 把页面画到标题栏下面了，这条是自绘的头部（拖拽 + 底色），Windows 下隐藏 */}
       <div className="win-head" data-tauri-drag-region />
-      <div className={s.workspace}>
-        <div className={s.editor}>
+      <div
+        ref={workspaceRef}
+        className={isWide ? `${s.workspace} ${s.workspaceWide}` : s.workspace}
+      >
+        <div
+          className={s.editor}
+          style={isWide ? { width: `calc(${(splitRatio * 100).toFixed(2)}% - 9px)` } : undefined}
+        >
         <SourceBox
           className={s.sourceBox}
           value={text}
@@ -302,6 +341,29 @@ export default function InputPage() {
           disabled={!text.trim()}
         />
         </div>
+        {isWide && (
+          <SplitHandle
+            label="调整原文与译文分栏宽度"
+            variant="line"
+            valueNow={Math.round(splitRatio * 100)}
+            valueMin={Math.round(INPUT_SPLIT_RANGE.min * 100)}
+            valueMax={Math.round(INPUT_SPLIT_RANGE.max * 100)}
+            onDragStart={() => {
+              splitDragStartRef.current = splitRatio;
+            }}
+            onDragDelta={(dx) => {
+              const w = workspaceRef.current?.clientWidth ?? workspaceWidth;
+              const next = ratioFromSplitDrag(splitDragStartRef.current, dx, w);
+              splitLatestRef.current = next;
+              setSplitRatio(next);
+            }}
+            onDragEnd={() => {
+              saveLayoutPrefs({ input_split_ratio: splitLatestRef.current }).catch(() => {});
+            }}
+            onStep={(dir) => commitSplitRatio(splitRatio + dir * 0.03)}
+            onReset={() => commitSplitRatio(DEFAULT_INPUT_SPLIT_RATIO)}
+          />
+        )}
         <div className={s.result}>
         {!defaultInfo && !loading && !error && !stale && <div className={s.empty}>译文将在这里显示</div>}
         {error && <div className="error" role="alert">{error} <button className="inline-action" onClick={run}>重试</button></div>}

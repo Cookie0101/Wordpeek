@@ -32,6 +32,18 @@ export function savePopupWidth(width: number) {
   return invoke("save_popup_width", { width });
 }
 
+/** 窗口与分栏布局偏好增量持久化（只写传入的字段，互不覆盖） */
+export function saveLayoutPrefs(patch: {
+  popup_width?: number;
+  shot_width?: number;
+  input_window?: { width: number; height: number; maximized: boolean };
+  settings_window?: { width: number; height: number; maximized: boolean };
+  settings_nav_width?: number;
+  input_split_ratio?: number;
+}) {
+  return invoke("save_layout_prefs", { patch });
+}
+
 /** 设置窗口当前一级菜单：切页即落盘，重开设置窗口时回到上次页 */
 export function saveSettingsSection(section: string) {
   return invoke("save_settings_section", { section });

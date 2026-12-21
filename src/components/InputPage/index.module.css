@@ -103,39 +103,39 @@
   font-size: var(--t-small);
 }
 
-@media (min-width: 780px) {
-  .workspace {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    align-items: stretch;
-    gap: 20px;
-  }
-  .editor {
-    height: 100%;
-    min-height: 0;
-  }
-  .sourceBox {
-    flex: 1 1 auto;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    margin-bottom: 10px;
-  }
-  .sourceBox textarea {
-    flex: 1 1 auto;
-    height: 100%;
-    min-height: 140px !important;
-    max-height: none;
-    field-sizing: fixed;
-    resize: none;
-    margin-bottom: 0;
-  }
-  .result {
-    height: 100%;
-    border-left: 1px solid var(--line);
-    padding-left: 20px;
-  }
-  .empty {
-    min-height: 164px;
-  }
+/* 宽屏左右对照模式（由 ResizeObserver 切换，配合中间可拖动 SplitHandle 自由调宽窄） */
+.workspaceWide {
+  flex-direction: row;
+  align-items: stretch;
+  gap: 0;
+}
+.workspaceWide .editor {
+  flex: 0 0 auto;
+  height: 100%;
+  min-height: 0;
+  padding-right: 4px;
+}
+.workspaceWide .sourceBox {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 10px;
+}
+.workspaceWide .sourceBox textarea {
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 140px !important;
+  max-height: none;
+  field-sizing: fixed;
+  resize: none;
+  margin-bottom: 0;
+}
+.workspaceWide .result {
+  flex: 1 1 0%;
+  height: 100%;
+  padding-left: 4px;
+}
+.workspaceWide .empty {
+  min-height: 164px;
 }

@@ -1,7 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { saveSettingsSection } from "../../lib/config";
+import { saveLayoutPrefs, saveSettingsSection } from "../../lib/config";
+import {
+  DEFAULT_SETTINGS_NAV_WIDTH,
+  SETTINGS_NAV_RANGE,
+  clampNavWidth,
+} from "../../lib/layout";
 import { useConfigForm, type SettingsSection, IS_MAC } from "../../hooks/useConfigForm";
+import { useWindowLayoutPersistence } from "../../hooks/useWindowLayoutPersistence";
+import SplitHandle from "../SplitHandle";
 import TranslateTab from "./components/TranslateTab";
 import HotkeyTab from "./components/HotkeyTab";
 import VocabTab from "./components/VocabTab";
@@ -55,20 +61,48 @@ export default function SettingsPage() {
     saveSettingsSection(id).catch(() => {});
   };
   const panel = useRef<HTMLDivElement>(null);
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const [layoutWidth, setLayoutWidth] = useState(() => window.innerWidth);
+  const [navWidth, setNavWidth] = useState(DEFAULT_SETTINGS_NAV_WIDTH);
+  const navDragStartRef = useRef(DEFAULT_SETTINGS_NAV_WIDTH);
+  const navLatestRef = useRef(DEFAULT_SETTINGS_NAV_WIDTH);
+
   useLayoutEffect(() => { panel.current?.scrollTo(0, 0); }, [section]);
 
-  // 窗口由 Rust 按需创建为隐藏态（open_settings），内容挂好了再自己显示，避免先白屏
   useEffect(() => {
-    const win = getCurrentWindow();
-    win.show().catch(() => {});
-    win.setFocus().catch(() => {});
+    const el = layoutRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width;
+      if (w && w > 0) setLayoutWidth(w);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
   }, []);
 
+  useWindowLayoutPersistence("settings", (cfg) => {
+    const loaded = clampNavWidth(cfg.settings_nav_width, layoutRef.current?.clientWidth);
+    navLatestRef.current = loaded;
+    setNavWidth(loaded);
+  });
+
+  const effectiveNavWidth = clampNavWidth(navWidth, layoutWidth);
+  const maxNavWidth = clampNavWidth(SETTINGS_NAV_RANGE.max, layoutWidth);
+  const commitNavWidth = (next: number) => {
+    const clamped = clampNavWidth(next, layoutRef.current?.clientWidth ?? layoutWidth);
+    navLatestRef.current = clamped;
+    setNavWidth(clamped);
+    saveLayoutPrefs({ settings_nav_width: clamped }).catch(() => {});
+  };
+
   return (
-    <div className={s.layout}>
+    <div className={s.layout} ref={layoutRef}>
       {/* macOS 自绘头部：与左侧菜单同色，Windows 下隐藏（原生标题栏还在） */}
       <div className="win-head" data-tauri-drag-region />
-      <div className={s.nav}>
+      <div
+        className={s.nav}
+        style={{ width: effectiveNavWidth, flexBasis: effectiveNavWidth }}
+      >
         <input type="search" className={s.navSearch} value={search} aria-label="搜索设置"
           placeholder="搜索设置" onChange={e => setSearch(e.target.value)}
           onKeyDown={e => {
@@ -91,6 +125,30 @@ export default function SettingsPage() {
         {/* 主题留在菜单底部：三档图标直接切换，并与「外观」页实时双向同步 */}
         <ThemeIcons value={f.theme} onChange={f.changeTheme} />
       </div>
+
+      <SplitHandle
+        label="调整左侧导航栏宽度"
+        variant="gutter"
+        valueNow={effectiveNavWidth}
+        valueMin={SETTINGS_NAV_RANGE.min}
+        valueMax={maxNavWidth}
+        onDragStart={() => {
+          navDragStartRef.current = effectiveNavWidth;
+        }}
+        onDragDelta={(dx) => {
+          const next = clampNavWidth(
+            navDragStartRef.current + dx,
+            layoutRef.current?.clientWidth ?? layoutWidth
+          );
+          navLatestRef.current = next;
+          setNavWidth(next);
+        }}
+        onDragEnd={() => {
+          saveLayoutPrefs({ settings_nav_width: navLatestRef.current }).catch(() => {});
+        }}
+        onStep={(dir) => commitNavWidth(effectiveNavWidth + dir * 12)}
+        onReset={() => commitNavWidth(DEFAULT_SETTINGS_NAV_WIDTH)}
+      />
 
       <div className={s.content}>
         <div className={s.card} ref={panel}>
