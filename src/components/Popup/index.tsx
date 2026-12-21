@@ -63,7 +63,7 @@ export default function Popup() {
   // 防透明区域吞掉下层点击；min 防查词时塌成一条，上限交给 Rust 按屏幕钳制
   const { setBody, refit } = useAutoFitWindow("main", 67, 214);
   const [pinned, setPinned] = useState(false);
-  type Visit = { word: string; info: WordInfo; pdf: PdfCleanupState };
+  type Visit = { word: string; info: WordInfo | null; pdf: PdfCleanupState };
   const [trail, setTrail] = useState<Visit[]>([]);
   const [ahead, setAhead] = useState<Visit[]>([]);
   const [word, setWord] = useState("");
@@ -417,11 +417,11 @@ export default function Popup() {
   }, [hideAndReset]);
 
   // 点击同义词/词形变化：弹窗内继续查词不重新定位；request 代次丢弃慢的旧请求
-  const lookup = async (w: string, opts?: { keepCleanup?: boolean }) => {
+  const lookup = async (w: string, opts?: { keepCleanup?: boolean; navigating?: boolean }) => {
     if (!opts?.keepCleanup) {
       setPdfCleanup(createIdleCleanupState());
     }
-    setAhead([]);
+    if (!opts?.navigating) setAhead([]);
     setInfo(null);
     setCopied("");
     setLookedWord("");
@@ -462,8 +462,15 @@ export default function Popup() {
     setBusy(false);
     setError("");
     (forward ? setAhead : setTrail)(stack.slice(0, -1));
-    if (info) {
-      (forward ? setTrail : setAhead)(items => [...items, { word: lookedWord, info, pdf: pdfCleanup }]);
+    const currentWord = info ? lookedWord : lastLooked.current;
+    if (currentWord) {
+      (forward ? setTrail : setAhead)(items => [...items, { word: currentWord, info, pdf: pdfCleanup }]);
+    }
+    if (!prev.info) {
+      // 快速返回时关联词可能尚未查完。只有再次前进时才重新发起该请求。
+      setPdfCleanup(prev.pdf);
+      void lookup(prev.word, { keepCleanup: true, navigating: true });
+      return;
     }
     lastLooked.current = prev.word;
     setWord(prev.word);
