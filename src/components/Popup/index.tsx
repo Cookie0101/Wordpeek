@@ -9,6 +9,7 @@ import SenseList from "../SenseList";
 import DictContent from "../DictContent";
 import DictPop from "../DictPop";
 import GlossaryHits from "../GlossaryHits";
+import { useTranslationFeedback, useCopyTranslation } from "../../hooks/useTranslationFeedback";
 import LoadingOverlay from "../LoadingOverlay";
 import s from "./index.module.css";
 import ContentBox from "../ContentBox";
@@ -56,12 +57,15 @@ const SHOW_WAIT_MS = 150;
 
 /** 划词/截图统一弹窗：同一张卡片，标题行放置来源与固定、复制、收藏等操作 */
 export default function Popup() {
+  const { source: pendingSource, progress } = useTranslationFeedback();
   const win = getCurrentWindow();
   // chrome=67（padding+border 35 + header 32）：内容高度上报 Rust 让窗口收缩，
   // 防透明区域吞掉下层点击；min 防查词时塌成一条，上限交给 Rust 按屏幕钳制
   const { setBody, refit } = useAutoFitWindow("main", 67, 214);
   const [pinned, setPinned] = useState(false);
-  const [trail, setTrail] = useState<{ word: string; info: WordInfo; pdf: PdfCleanupState }[]>([]);
+  type Visit = { word: string; info: WordInfo; pdf: PdfCleanupState };
+  const [trail, setTrail] = useState<Visit[]>([]);
+  const [ahead, setAhead] = useState<Visit[]>([]);
   const [word, setWord] = useState("");
   // 本次已翻译的原文（与 word 分离，避免用户正在改输入框时高亮条错位）
   const [lookedWord, setLookedWord] = useState("");
@@ -121,7 +125,7 @@ export default function Popup() {
     setShotResult((r) => (r ? { ...r, info: null, error: null } : r));
     const req = beginRequest(guardRef.current); // 连点方向或新截图到达时，慢的旧请求不能覆盖新结果
     setBusy(true);
-    invoke<WordInfo>("translate", { text, to })
+    invoke<WordInfo>("translate", { progress: progress(), text, to })
       .then((info) => {
         if (!isRequestCurrent(guardRef.current, req)) return;
         setShotResult((r) => (r ? { ...r, text, info, error: null } : r));
@@ -190,7 +194,7 @@ export default function Popup() {
         const myCycle = beginCycle(guardRef.current);
         const stale = () => disposed || !isCycleCurrent(guardRef.current, myCycle);
         const { text, raw_text, x, y } = e.payload;
-        setTrail([]);
+        setTrail([]); setAhead([]);
         const trimmed = text.trim();
         setShotResult(null); // 新的划词到达，退出截图模式
         inShotModeRef.current = false;
@@ -254,7 +258,7 @@ export default function Popup() {
         const stale = () => disposed || !isCycleCurrent(guardRef.current, myCycle);
         setBusy(false);
         setError("");
-        setTrail([]);
+        setTrail([]); setAhead([]);
         setInfo(null);
         setShotResult(e.payload);
         setDraft(e.payload.text ?? ""); // 新一轮结果重置编辑副本
@@ -363,7 +367,7 @@ export default function Popup() {
   const hideAndReset = useCallback(() => {
     invalidateAll(guardRef.current);
     setPinned(false);
-    setTrail([]);
+    setTrail([]); setAhead([]);
     // 保持截图宽度保护直到下一次划词，忽略隐藏后的延迟 resize。
     win.hide();
     lastLooked.current = "";
@@ -404,6 +408,7 @@ export default function Popup() {
     if (!opts?.keepCleanup) {
       setPdfCleanup(createIdleCleanupState());
     }
+    setAhead([]);
     setInfo(null);
     setCopied("");
     setLookedWord("");
@@ -413,7 +418,7 @@ export default function Popup() {
     const req = beginRequest(guardRef.current);
     setBusy(true);
     try {
-      const res = await invoke<WordInfo>("translate", { text: w });
+      const res = await invoke<WordInfo>("translate", { progress: progress(), text: w });
       if (!isRequestCurrent(guardRef.current, req)) return; // 已有更新的查询，丢弃过期结果
       setInfo(res);
       setLookedWord(w);
@@ -435,14 +440,18 @@ export default function Popup() {
       void lookup(next);
     }
   };
-  const back = () => {
-    const prev = trail[trail.length - 1];
+  const navigate = (forward: boolean) => {
+    const stack = forward ? ahead : trail;
+    const prev = stack[stack.length - 1];
     if (!prev) return;
     beginRequest(guardRef.current);
     setCopied("");
     setBusy(false);
     setError("");
-    setTrail(trail.slice(0, -1));
+    (forward ? setAhead : setTrail)(stack.slice(0, -1));
+    if (info) {
+      (forward ? setTrail : setAhead)(items => [...items, { word: lookedWord, info, pdf: pdfCleanup }]);
+    }
     lastLooked.current = prev.word;
     setWord(prev.word);
     setLookedWord(prev.word);
@@ -511,6 +520,9 @@ export default function Popup() {
   const isDict = !!info && isDictSource(info.source);
   const dictLabel = info ? info.source_label || sourceLabel(info.source) : "";
 
+  const displayed = inShot ? shotResult?.info : info;
+  useCopyTranslation(displayed && !edited && !busy
+    ? () => doCopy("translation", displayed.senses.join("\n")) : null);
   const currentStudyPayload = inShot
     ? shotResult?.info
       ? buildStudyPayloadFromWordInfo(
@@ -585,9 +597,17 @@ export default function Popup() {
       <div className={s.dragStrip} data-tauri-drag-region />
       <div className={s.wordHead}>
         <div className={s.context}>
-          {!inShot && trail.length > 0 && (
-            <button className="inline-action" onClick={back} title="返回上一词">← 返回</button>
-          )}
+          {!inShot && (trail.length > 0 || ahead.length > 0) && <>
+            {[false, true].map(forward => (
+              <button key={String(forward)} className="icon-btn" disabled={!(forward ? ahead : trail).length}
+                aria-label={forward ? "前进" : "返回"} title={forward ? "前进" : "返回"}
+                onMouseDown={e => e.preventDefault()} onClick={() => navigate(forward)}>
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                  <path d={forward ? "M6 3l5 5-5 5" : "M10 3L5 8l5 5"} />
+                </svg>
+              </button>
+            ))}
+          </>}
           <span className={s.sourceBadge}>{inShot ? "截图翻译" : isDict ? dictLabel : "划词翻译"}</span>
         </div>
         <div className={s.headActions} onMouseDown={e => e.preventDefault()}>
@@ -596,7 +616,7 @@ export default function Popup() {
             <button
               type="button"
               className={`${s.headCopy} icon-btn${copied === "translation" ? " ok" : ""}`}
-              title="复制释义"
+              title="复制释义 (Ctrl+Shift+C)"
               aria-label="复制释义"
               onClick={() => doCopy("translation", info.senses.join("\n"))}
             >
@@ -803,7 +823,7 @@ export default function Popup() {
           </details>}
         </>
       )}
-      <LoadingOverlay show={busy} />
+      <LoadingOverlay source={pendingSource} show={busy} />
 
       {/* 划词小释义卡：fixed 定位挂在视口上，不参与窗口自适应的 scrollHeight 测量 */}
       <DictPop

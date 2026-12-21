@@ -31,7 +31,7 @@ export default function SourceCompare({ rows, copied, onCopy }: SourceComparePro
               <button
                 type="button"
                 className={"icon-btn" + (copied === r.source ? " ok" : "")}
-                title="复制译文"
+                aria-label="复制译文" title="复制译文 (Ctrl+Shift+C)"
                 disabled={!r.ok}
                 onClick={() => onCopy(r.source, r.senses.join("\n"))}
               >

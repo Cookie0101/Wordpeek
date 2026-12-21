@@ -952,13 +952,16 @@ pub(crate) fn log_panic(dir: &Path, msg: &str) {
 
 #[tauri::command]
 pub async fn translate(
+    progress: tauri::ipc::Channel<String>,
     state: State<'_, SharedConfig>,
     text: String,
     to: Option<String>,
 ) -> Result<WordInfo, String> {
     let cfg = state.lock().clone();
     let to = resolve_to(&text, to.as_deref());
-    let info = translate_text(&cfg, &text, to).await?;
+    let info = translate_text(&cfg, &text, to, |name| {
+        let _ = progress.send(name.to_owned());
+    }).await?;
     // 术语表标注在翻译管线之后：词典缓存里只存原始结果，切换项目即时生效
     Ok(crate::glossary::annotate_with_active(&text, info))
 }

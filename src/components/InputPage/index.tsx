@@ -7,6 +7,7 @@ import { useAutoFitWindow } from "../../hooks/useAutoFitWindow";
 import SourceCompare from "../SourceCompare";
 import type { CompareRow } from "../SourceCompare";
 import SourceBox from "../SourceBox";
+import { useTranslationFeedback, useCopyTranslation } from "../../hooks/useTranslationFeedback";
 import LoadingOverlay from "../LoadingOverlay";
 import TranslateBar from "../TranslateBar";
 import PdfCleanupBar from "../PdfCleanupBar";
@@ -34,6 +35,7 @@ import s from "./index.module.css";
 
 /** 输入翻译窗口（?page=input）：打字/粘贴 → 默认翻译；切换目标语言即时重译，Esc 快速关闭 */
 export default function InputPage() {
+  const { source: pendingSource, progress } = useTranslationFeedback();
   const [text, setText] = useState("");
   const [autoRun, setAutoRun] = useState(false);
   const [composing, setComposing] = useState(false);
@@ -103,7 +105,7 @@ export default function InputPage() {
     setError("");
     try {
       // 翻译请求由 Rust 端发出（避免 CORS，API 密钥不进前端）；有道/必应不作为独立行出现
-      const info = await invoke<WordInfo>("translate", { text: q, to: targetTo });
+      const info = await invoke<WordInfo>("translate", { progress: progress(), text: q, to: targetTo });
       if (seqRef.current !== seq) return;
       setDefaultInfo(info);
       setLookedText(q);
@@ -199,6 +201,8 @@ export default function InputPage() {
   };
 
   const stale = !!lookedText && text.trim() !== lookedText;
+  useCopyTranslation(defaultInfo && !stale && !loading
+    ? () => copyRow(defaultInfo.source, defaultInfo.senses.join("\n")) : null);
   const studyPayload = defaultInfo && !stale
     ? buildStudyPayloadFromWordInfo(defaultInfo, "input", lookedText || defaultInfo.word)
     : null;
@@ -259,7 +263,8 @@ export default function InputPage() {
     <div className={s.layout} ref={layoutRef}>
       {/* macOS 把页面画到标题栏下面了，这条是自绘的头部（拖拽 + 底色），Windows 下隐藏 */}
       <div className="win-head" data-tauri-drag-region />
-      <div className="card-body" ref={setBody}>
+      <div className={"card-body " + s.workspace} ref={setBody}>
+        <div className={s.editor}>
         <SourceBox
           value={text}
           onChange={handleTextChange}
@@ -301,6 +306,9 @@ export default function InputPage() {
           </label>}
           disabled={!text.trim()}
         />
+        </div>
+        <div className={s.result}>
+        {!defaultInfo && !loading && !error && !stale && <div className={s.empty}>译文将在这里显示</div>}
         {error && <div className="error" role="alert">{error} <button className="inline-action" onClick={run}>重试</button></div>}
         {stale && !autoRun && <div className="translation-note" role="status">原文已修改，按 Enter 重新翻译</div>}
         {(() => {
@@ -356,7 +364,8 @@ export default function InputPage() {
           />
         )}
 
-        <LoadingOverlay show={loading} />
+        <LoadingOverlay source={pendingSource} show={loading} />
+        </div>
         {/* 划词迷你词典卡：在输入窗内划选单个英文词也可就地查音标与释义 */}
         <DictPop rootRef={layoutRef} resetKey={`${text}|${defaultInfo?.word ?? ""}`} />
       </div>

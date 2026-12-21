@@ -523,3 +523,16 @@ button {
     animation-delay: 0s !important;
   }
 }
+
+.icon-btn:disabled { opacity: .36; cursor: default; }
+.icon-btn svg { flex: none; }
+.card-body .icon-btn { height: 24px; width: 24px; }
+button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+  button { transition: color 110ms ease, background-color 110ms ease, box-shadow 110ms ease, transform 90ms ease; }
+  button:active:not(:disabled) { transform: translateY(1px); }
+  .card-body details[open] > :not(summary), .card-body > .word-line, .card-body [role="alert"] {
+    animation: reveal 140ms ease-out;
+  }
+}
+@keyframes reveal { from { opacity: 0; transform: translateY(2px); } }

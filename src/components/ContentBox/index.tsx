@@ -34,7 +34,7 @@ export default function ContentBox({
               <button
                 type="button"
                 className={"icon-btn" + (copied ? " ok" : "")}
-                title="复制译文"
+                aria-label="复制译文" title="复制译文 (Ctrl+Shift+C)"
                 onClick={onCopy}
               >
                 {copied ? <CheckIcon /> : <CopyIcon />}

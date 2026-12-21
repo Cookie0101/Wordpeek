@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import Phonetic from "../Phonetic";
 import type { WordInfo } from "../../types";
 import s from "./index.module.css";
@@ -137,7 +137,7 @@ export default function DictPop({
         const seq = ++seqRef.current;
         setInfo(null);
         setPop(null); // 换词重查先收旧卡：不挂着旧词的音标/释义等新结果
-        invoke<WordInfo>("translate", { text: w })
+        invoke<WordInfo>("translate", { text: w, progress: new Channel<string>(() => {}) })
           .then((res) => {
             if (seqRef.current !== seq) return;
             setInfo(res);

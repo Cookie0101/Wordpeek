@@ -262,9 +262,9 @@ async fn wait_for_mdx<T>(
     }
 }
 
-pub async fn translate_text(cfg: &AppConfig, text: &str, to: &str) -> Result<WordInfo, String> {
+pub async fn translate_text(cfg: &AppConfig, text: &str, to: &str, progress: impl Fn(&str)) -> Result<WordInfo, String> {
     let to = if to == "en" { "en" } else { "zh" };
-    run_pipeline(cfg, text, to, |source| async move {
+    run_pipeline(cfg, text, to, progress, |source| async move {
         try_translate(&source, text, cfg, to).await
     }).await
 }
@@ -273,6 +273,7 @@ async fn run_pipeline<F: std::future::Future<Output = Result<WordInfo, String>>>
     cfg: &AppConfig,
     text: &str,
     to: &str,
+    progress: impl Fn(&str),
     translate: impl Fn(String) -> F,
 ) -> Result<WordInfo, String> {
     let deadline = Instant::now() + TOTAL_BUDGET;
@@ -291,6 +292,7 @@ async fn run_pipeline<F: std::future::Future<Output = Result<WordInfo, String>>>
             let Some(timeout) = remaining_timeout(primary_deadline, MDX_TIMEOUT) else {
                 break;
             };
+            progress(&dict.name);
             let task = tokio::task::spawn_blocking(move || mdx::lookup_mdx(&path, &query));
             let Some(res) = wait_for_mdx(task, timeout).await else {
                 errors.push(format!("[{}] 本地查词超时", dict.name));
@@ -348,6 +350,7 @@ async fn run_pipeline<F: std::future::Future<Output = Result<WordInfo, String>>>
                 break;
             };
 
+            progress(label);
             let attempt = tokio::time::timeout(timeout, translate(ds.id.clone()));
             match attempt.await {
                 Ok(Ok(mut result)) => {
@@ -411,6 +414,7 @@ async fn run_pipeline<F: std::future::Future<Output = Result<WordInfo, String>>>
             let Some(item) = cfg.custom_deepls.iter().find(|c| c.id == cid) else {
                 continue;
             };
+            progress(&item.name);
             let attempt = tokio::time::timeout(
                 timeout,
                 custom_deepl::translate_with_endpoint(
@@ -441,6 +445,12 @@ async fn run_pipeline<F: std::future::Future<Output = Result<WordInfo, String>>>
             }
             continue;
         }
+        progress(match src.as_str() {
+            "deepl" => "DeepL",
+            "niutrans" => "小牛翻译",
+            "bing" => "必应翻译",
+            _ => &src,
+        });
         let attempt = tokio::time::timeout(timeout, translate(src.clone()));
         match attempt.await {
             Ok(Ok(result)) => {
@@ -606,7 +616,7 @@ mod tests {
             enabled: true,
         }];
 
-        let info = translate_text(&cfg, "serendipity", "zh")
+        let info = translate_text(&cfg, "serendipity", "zh", |_| {})
             .await
             .expect("本地 MDX 应离线命中");
         assert_eq!(info.source, "mdx");
@@ -615,13 +625,13 @@ mod tests {
         assert!(info.senses[0].contains("意外发现"));
 
         // 含句点缩写与 5 词固定搭配也能命中本地 MDX（不被在线词典的严格短词规则拦掉）
-        let usa = translate_text(&cfg, "U.S.A.", "zh")
+        let usa = translate_text(&cfg, "U.S.A.", "zh", |_| {})
             .await
             .expect("U.S.A. 应命中本地 MDX");
         assert_eq!(usa.source, "mdx");
         assert!(usa.senses[0].contains("美利坚"));
 
-        let idiom = translate_text(&cfg, "as a matter of fact", "zh")
+        let idiom = translate_text(&cfg, "as a matter of fact", "zh", |_| {})
             .await
             .expect("多词固定搭配应命中本地 MDX");
         assert_eq!(idiom.source, "mdx");
@@ -651,7 +661,8 @@ mod tests {
         }
         let calls = &std::cell::RefCell::new(Vec::new());
         let start = Instant::now();
-        let result = run_pipeline(&cfg, "example", "zh", |source| async move {
+        let stages = std::cell::RefCell::new(Vec::new());
+        let result = run_pipeline(&cfg, "example", "zh", |name| stages.borrow_mut().push(name.to_owned()), |source| async move {
             calls.borrow_mut().push(source.to_owned());
             if source != "bing" {
                 return std::future::pending().await;
@@ -664,6 +675,8 @@ mod tests {
         }
         assert_eq!(result.source, "bing");
         assert_eq!(calls.borrow().len(), 4);
+        assert_eq!(stages.borrow().len(), 4);
+        assert_eq!(stages.borrow().last().unwrap(), "必应翻译");
         assert!(!calls.borrow().iter().any(|s| s == "deepl"));
         assert!(start.elapsed() >= TOTAL_BUDGET - FALLBACK_RESERVE);
         assert!(start.elapsed() <= TOTAL_BUDGET);
@@ -704,7 +717,7 @@ mod tests {
     #[ignore]
     async fn chinese_input_translates_to_english_via_bing() {
         let cfg = AppConfig::default();
-        let info = translate_text(&cfg, "今天天气很好", "en")
+        let info = translate_text(&cfg, "今天天气很好", "en", |_| {})
             .await
             .expect("中译英应有必应结果");
         assert_eq!(info.source, "bing");
@@ -717,7 +730,7 @@ mod tests {
     #[ignore]
     async fn default_strategy_falls_back_to_bing() {
         let cfg = AppConfig::default();
-        let info = translate_text(&cfg, "The rain in Spain falls mainly on the plain", "zh")
+        let info = translate_text(&cfg, "The rain in Spain falls mainly on the plain", "zh", |_| {})
             .await
             .expect("整句应有必应兜底结果");
         assert_eq!(info.source, "bing");

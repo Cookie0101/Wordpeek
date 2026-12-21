@@ -43,3 +43,13 @@
 
 .autoRun { display: inline-flex; align-items: center; color: var(--ink-2); gap: 5px; font-size: var(--t-small); cursor: pointer; margin-right: 4px; }
 .autoRun input { margin: 0; accent-color: var(--accent); }
+
+.editor, .result { min-width: 0; }
+.empty { display: none; }
+@media (min-width: 880px) {
+  .workspace { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 20px; }
+  .result { border-left: 1px solid var(--line); padding-left: 20px; }
+  .result > div:first-child { margin-top: 0; }
+  .editor textarea { min-height: 140px !important; }
+  .empty { display: grid; place-items: center; min-height: 164px; color: var(--ink-3); background: var(--wash); border-radius: var(--r-sm); }
+}
