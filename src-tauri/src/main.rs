@@ -279,6 +279,8 @@ fn main() {
             vocab::record_history,
             vocab::list_history,
             vocab::delete_history_item,
+            vocab::delete_study_entries,
+            vocab::undo_study_delete,
             vocab::clear_history,
             vocab::list_vocab,
             vocab::is_vocab_saved,

@@ -899,6 +899,85 @@ pub fn list_history(
     })
 }
 
+// 只在内存中短暂保留最后一次删除。先持有撤销锁，再访问学习库。
+static LAST_DELETE: Mutex<Option<(String, StudyStore)>> = Mutex::new(None);
+
+impl StudyStore {
+    fn take_entries(&mut self, kind: &str, ids: HashSet<String>) -> Result<Self, String> {
+        let mut removed = Self::default();
+        match kind {
+            "history" => removed.history = self.history.extract_if(.., |e| ids.contains(&e.id)).collect(),
+            "vocab" => removed.vocab = self.vocab.extract_if(.., |e| ids.contains(&e.id)).collect(),
+            _ => return Err("未知的学习列表".into()),
+        }
+        Ok(removed)
+    }
+
+    fn restore_entries(&mut self, removed: &Self) {
+        if !removed.history.is_empty() {
+            let mut words: HashSet<_> = self.history.iter().map(|e| normalize_word_key(&e.word)).collect();
+            self.history.extend(removed.history.iter().filter(|e| words.insert(normalize_word_key(&e.word))).cloned());
+            self.history.sort_by_key(|e| std::cmp::Reverse(e.updated_at));
+            self.history.truncate(MAX_HISTORY_ENTRIES);
+        }
+        if !removed.vocab.is_empty() {
+            let mut words: HashSet<_> = self.vocab.iter().map(|e| normalize_word_key(&e.word)).collect();
+            self.vocab.extend(removed.vocab.iter().filter(|e| words.insert(normalize_word_key(&e.word))).cloned());
+            self.vocab.sort_by_key(|e| std::cmp::Reverse(e.created_at));
+        }
+    }
+}
+
+fn commit_study_edit<T>(edit: impl FnOnce(&mut StudyStore) -> Result<T, String>) -> Result<T, String> {
+    let path = store_path()?;
+    let mut guard = store_state().lock();
+    let current = guard.get_or_insert_with(|| load_store_from_path(&path));
+    let mut next = current.clone();
+    let result = edit(&mut next)?;
+    save_store_to_path(&path, &next)?;
+    *current = next;
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn delete_study_entries(app: AppHandle, kind: String, ids: Vec<String>) -> Result<String, String> {
+    let mut undo = LAST_DELETE.lock();
+    let removed = commit_study_edit(|store| {
+        let removed = store.take_entries(&kind, ids.into_iter().collect())?;
+        if removed.history.is_empty() && removed.vocab.is_empty() {
+            return Err("记录已变更，请重新选择".into());
+        }
+        Ok(removed)
+    })?;
+    let token = next_id("undo", now_epoch_ms());
+    *undo = Some((token.clone(), removed));
+    drop(undo);
+    let expected = token.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        let mut undo = LAST_DELETE.lock();
+        if undo.as_ref().is_some_and(|(key, _)| key == &expected) {
+            *undo = None;
+        }
+    });
+    let _ = app.emit("study-store-changed", ());
+    Ok(token)
+}
+
+#[tauri::command]
+pub fn undo_study_delete(app: AppHandle, token: String) -> Result<(), String> {
+    let mut undo = LAST_DELETE.lock();
+    let (_, removed) = undo.as_ref().filter(|(key, _)| key == &token).ok_or("撤销已过期")?;
+    commit_study_edit(|store| {
+        store.restore_entries(removed);
+        Ok(())
+    })?;
+    *undo = None;
+    drop(undo);
+    let _ = app.emit("study-store-changed", ());
+    Ok(())
+}
+
 #[tauri::command]
 pub fn delete_history_item(app: AppHandle, id: String) -> Result<bool, String> {
     let removed = with_store(true, |store| {
@@ -1118,6 +1197,25 @@ mod tests {
         assert_eq!(store.list_vocab(Some("基础")).len(), 1);
         assert!(store.remove_vocab_item(&id));
         assert!(!store.is_vocab_saved("hello"));
+    }
+
+    #[test]
+    fn batch_undo_preserves_newer_entries_and_other_list() {
+        let mut store = StudyStore::default();
+        let a = store.record_history_at(sample_input("Apple", "苹果", "selection"), 100).unwrap();
+        let b = store.record_history_at(sample_input("Banana", "香蕉", "input"), 200).unwrap();
+        let v = store.toggle_vocab_at(sample_input("Apple", "苹果", "selection"), 300).unwrap().entry.unwrap();
+        let removed = store.take_entries("history", HashSet::from([a.id, b.id])).unwrap();
+        assert!(store.history.is_empty());
+        assert_eq!(store.vocab.len(), 1);
+        let new = store.record_history_at(sample_input("apple", "新译文", "input"), 400).unwrap();
+        store.restore_entries(&removed);
+        assert_eq!(store.history.len(), 2);
+        assert_eq!(store.history[0], new);
+        let removed = store.take_entries("vocab", HashSet::from([v.id.clone()])).unwrap();
+        assert!(store.vocab.is_empty());
+        store.restore_entries(&removed);
+        assert_eq!(store.vocab, vec![v]);
     }
 
     #[test]

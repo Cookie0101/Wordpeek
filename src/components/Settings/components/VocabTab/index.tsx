@@ -6,8 +6,6 @@ import type { HistoryEntry, StudyEntryInput, StudyOrigin, VocabEntry } from "../
 import { sourceLabel } from "../../../../lib/sourceLabels";
 import {
   buildVocabTsv,
-  clearHistory,
-  deleteHistoryItem,
   exportVocabTsvFile,
   filterStudyEntries,
   formatPhonetic,
@@ -15,7 +13,6 @@ import {
   listVocab,
   normalizeWordKey,
   parseTagsInput,
-  removeVocabItem,
   toggleVocab,
   updateVocabNote,
 } from "../../../../lib/vocab";
@@ -194,27 +191,54 @@ export default function VocabTab({ f, jump }: { f: ConfigForm; jump?: { tab: num
     }
   };
 
-  const handleDeleteHistory = async (id: string) => {
+  const [managing, setManaging] = useState(false);
+  const [checked, setChecked] = useState<string[]>([]);
+  const [undo, setUndo] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const visible = subTab === "history" ? filteredHistory : filteredVocab;
+  const selected = useMemo(() => {
+    const ids = new Set(checked);
+    return visible.filter(item => ids.has(item.id)).map(item => item.id);
+  }, [checked, visible]);
+
+  useEffect(() => {
+    setChecked([]);
+    setConfirmClear(false);
+  }, [subTab, query, managing]);
+  useEffect(() => {
+    if (!undo) return;
+    const timer = setTimeout(() => setUndo(""), 29000);
+    return () => clearTimeout(timer);
+  }, [undo]);
+
+  const changeEntries = async (ids?: string[]) => {
+    if (deleting) return;
+    setDeleting(true);
     setError("");
     try {
-      await deleteHistoryItem(id);
-      setHistory((prev) => prev.filter((item) => item.id !== id));
+      if (ids) {
+        setUndo(await invoke<string>("delete_study_entries", { kind: subTab, ids }));
+        if (editingId && ids.includes(editingId)) setEditingId(null);
+      } else {
+        await invoke("undo_study_delete", { token: undo });
+        setUndo("");
+        flashNotice("已撤销删除，保留了期间新增的记录");
+      }
+      setChecked([]);
+      setConfirmClear(false);
+      await reload();
     } catch (e) {
       setError(String(e));
+    } finally {
+      setDeleting(false);
     }
   };
 
-  const handleClearHistory = async () => {
-    setError("");
-    try {
-      await clearHistory();
-      setHistory([]);
-      setConfirmClear(false);
-      flashNotice("已清空全部查词历史（生词本未受影响）");
-    } catch (e) {
-      setError(String(e));
-    }
-  };
+  const checkbox = (item: HistoryEntry | VocabEntry) => managing && (
+    <input type="checkbox" checked={checked.includes(item.id)} aria-label={"选择 " + item.word}
+      disabled={deleting || confirmClear}
+      onChange={e => setChecked(e.target.checked ? [...checked, item.id] : checked.filter(id => id !== item.id))} />
+  );
 
   const startEdit = (item: VocabEntry) => {
     setEditingId(item.id);
@@ -246,30 +270,17 @@ export default function VocabTab({ f, jump }: { f: ConfigForm; jump?: { tab: num
     }
   };
 
-  const handleRemoveVocab = async (id: string) => {
-    setError("");
-    try {
-      await removeVocabItem(id);
-      setVocab((prev) => prev.filter((item) => item.id !== id));
-      if (editingId === id) setEditingId(null);
-    } catch (e) {
-      setError(String(e));
-    }
-  };
-
-  const exportIds = useMemo(
-    () => (query.trim() ? filteredVocab.map((v) => v.id) : undefined),
-    [query, filteredVocab]
-  );
+  const exportIds = managing ? selected : query.trim() ? filteredVocab.map(v => v.id) : undefined;
+  const exportCount = exportIds?.length ?? filteredVocab.length;
 
   const handleCopyTsv = async () => {
-    if (filteredVocab.length === 0 || exporting) return;
+    if (exportCount === 0 || exporting) return;
     setExporting(true);
     setError("");
     try {
       const tsv = await buildVocabTsv(exportIds);
       await invoke("copy_text", { text: tsv });
-      flashNotice(`已复制 ${filteredVocab.length} 条生词 TSV 到剪贴板（可直接导入 Anki）`);
+      flashNotice(`已复制 ${exportCount} 条生词 TSV 到剪贴板（可直接导入 Anki）`);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -278,13 +289,13 @@ export default function VocabTab({ f, jump }: { f: ConfigForm; jump?: { tab: num
   };
 
   const handleExportTsvFile = async () => {
-    if (filteredVocab.length === 0 || exporting) return;
+    if (exportCount === 0 || exporting) return;
     setExporting(true);
     setError("");
     try {
       const savedPath = await exportVocabTsvFile(exportIds);
       if (savedPath) {
-        flashNotice(`已导出 ${filteredVocab.length} 条生词到 ${shortPath(savedPath)}`);
+        flashNotice(`已导出 ${exportCount} 条生词到 ${shortPath(savedPath)}`);
       }
     } catch (e) {
       setError(String(e));
@@ -326,6 +337,9 @@ export default function VocabTab({ f, jump }: { f: ConfigForm; jump?: { tab: num
           )}
         </div>
 
+        <button type="button" className={vs.actionBtn} onClick={() => setManaging(!managing)}>
+          {managing ? "完成" : "管理"}
+        </button>
         {subTab === "history" && <div className={vs.historyToggle} title="仅记录原文与译文，不保存截图原图">
           记录历史
             <label
@@ -375,7 +389,7 @@ export default function VocabTab({ f, jump }: { f: ConfigForm; jump?: { tab: num
               <button
                 type="button"
                 className={`${vs.actionBtn} ${vs.actionBtnDanger}`}
-                disabled={history.length === 0}
+                disabled={managing || history.length === 0}
                 onClick={() => setConfirmClear(true)}
               >
                 <TrashIcon /> 清空历史
@@ -385,7 +399,7 @@ export default function VocabTab({ f, jump }: { f: ConfigForm; jump?: { tab: num
                 <button
                   type="button"
                   className={vs.actionBtn}
-                  disabled={filteredVocab.length === 0 || exporting}
+                  disabled={exportCount === 0 || exporting}
                   title="复制 UTF-8 Anki TSV 到剪贴板"
                   onClick={handleCopyTsv}
                 >
@@ -394,7 +408,7 @@ export default function VocabTab({ f, jump }: { f: ConfigForm; jump?: { tab: num
                 <button
                   type="button"
                   className={`${vs.actionBtn} ${vs.actionBtnPrimary}`}
-                  disabled={filteredVocab.length === 0 || exporting}
+                  disabled={exportCount === 0 || exporting}
                   title="导出 UTF-8 TSV 文件，可直接导入 Anki"
                   onClick={handleExportTsvFile}
                 >
@@ -406,10 +420,23 @@ export default function VocabTab({ f, jump }: { f: ConfigForm; jump?: { tab: num
         </div>
       </div>
 
-      {subTab === "history" && confirmClear && (
+      {managing && !confirmClear && (
+        <div className={vs.confirmBar}>
+          <button className={vs.actionBtn} disabled={!visible.length}
+            onClick={() => setChecked(selected.length === visible.length ? [] : visible.map(item => item.id))}>
+            {visible.length && selected.length === visible.length ? "取消全选" : "全选当前结果"}
+          </button>
+          <button className={vs.dangerSolidBtn} disabled={deleting || !selected.length}
+            onClick={() => setConfirmClear(true)}>删除所选 ({selected.length})</button>
+        </div>
+      )}
+      {undo && <div className={vs.noticeBar} role="status">已删除记录　
+        <button className={vs.actionBtn} disabled={deleting} onClick={() => changeEntries()}>撤销删除</button>
+      </div>}
+      {confirmClear && (
         <div className={vs.confirmBar} role="alert">
           <span className={vs.confirmText}>
-            确定清空全部 <strong>{history.length}</strong> 条查词历史？此操作<strong>不会影响</strong>生词本中的收藏。
+            {managing ? "确定删除所选 " + selected.length + " 条记录？" : "确定清空全部 " + history.length + " 条查词历史？生词本不受影响。"}
           </span>
           <div className={vs.confirmBtns}>
             <button
@@ -422,9 +449,10 @@ export default function VocabTab({ f, jump }: { f: ConfigForm; jump?: { tab: num
             <button
               type="button"
               className={vs.dangerSolidBtn}
-              onClick={handleClearHistory}
+              disabled={deleting || (managing && !selected.length)}
+              onClick={() => changeEntries(managing ? selected : history.map(item => item.id))}
             >
-              确认清空
+              {managing ? "确认删除" : "确认清空"}
             </button>
           </div>
         </div>
@@ -453,6 +481,7 @@ export default function VocabTab({ f, jump }: { f: ConfigForm; jump?: { tab: num
               return (
                 <div className={vs.item} key={item.id}>
                   <div className={vs.itemHead}>
+                    {checkbox(item)}
                     <div className={vs.wordBlock}>
                       <div className={vs.wordRow}>
                         <span className={vs.word}>{item.word}</span>
@@ -484,7 +513,7 @@ export default function VocabTab({ f, jump }: { f: ConfigForm; jump?: { tab: num
                         className="icon-btn"
                         title="删除该条历史"
                         aria-label="删除该条历史"
-                        onClick={() => handleDeleteHistory(item.id)}
+                        onClick={() => changeEntries([item.id])}
                       >
                         <TrashIcon />
                       </button>
@@ -522,6 +551,7 @@ export default function VocabTab({ f, jump }: { f: ConfigForm; jump?: { tab: num
               return (
                 <div className={vs.item} key={item.id}>
                   <div className={vs.itemHead}>
+                    {checkbox(item)}
                     <div className={vs.wordBlock}>
                       <div className={vs.wordRow}>
                         <span className={vs.word}>{item.word}</span>
@@ -552,7 +582,7 @@ export default function VocabTab({ f, jump }: { f: ConfigForm; jump?: { tab: num
                         className="icon-btn"
                         title="从生词本移除"
                         aria-label="从生词本移除"
-                        onClick={() => handleRemoveVocab(item.id)}
+                        onClick={() => changeEntries([item.id])}
                       >
                         <TrashIcon />
                       </button>
