@@ -109,16 +109,27 @@ export default function GlossaryTab() {
     [store.projects, selectedId]
   );
 
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const find = (e: KeyboardEvent) => {
+      if (!e.isComposing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && searchRef.current) {
+        e.preventDefault();
+        searchRef.current.focus();
+        searchRef.current.select();
+      }
+    };
+    window.addEventListener("keydown", find);
+    return () => window.removeEventListener("keydown", find);
+  }, []);
+
   const filteredTerms = useMemo(() => {
     if (!selectedProject) return [];
-    const q = query.trim().toLowerCase();
-    if (!q) return selectedProject.terms;
-    return selectedProject.terms.filter(
-      (t) =>
-        t.source.toLowerCase().includes(q) ||
-        t.target.toLowerCase().includes(q) ||
-        (t.note ?? "").toLowerCase().includes(q)
-    );
+    if (!query.trim()) return selectedProject.terms;
+    const keywords = query.trim().toLowerCase().split(/\s+/);
+    return selectedProject.terms.filter(term => {
+      const text = [term.source, term.target, term.note].join(" ").toLowerCase();
+      return keywords.every(keyword => text.includes(keyword));
+    });
   }, [selectedProject, query]);
 
   const bulkPreview = useMemo(() => parseBulkGlossaryText(bulkText), [bulkText]);
@@ -545,12 +556,16 @@ export default function GlossaryTab() {
 
               <div className={g.toolbar}>
                 <input
+                  ref={searchRef}
+                  aria-label="搜索术语"
+                  title="Ctrl+F 搜索，空格分隔多个关键词"
                   type="search"
                   className={g.searchInput}
                   value={query}
                   placeholder={`在「${selectedProject.name}」中搜索原文、译文或备注…`}
                   onChange={(e) => setQuery(e.target.value)}
                 />
+                {query && <small role="status">{filteredTerms.length}/{selectedProject.terms.length}</small>}
                 <button
                   type="button"
                   className={g.ghostBtn}
@@ -574,13 +589,24 @@ export default function GlossaryTab() {
               </div>
 
               {showTermForm && (
-                <div className={g.formCard}>
+                <div className={g.formCard} onKeyDown={e => {
+                  if (busy || e.nativeEvent.isComposing) return;
+                  if (e.key === "Escape") {
+                    e.stopPropagation();
+                    setShowTermForm(false);
+                    setTermDraft(BLANK_TERM);
+                  } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                    e.preventDefault();
+                    handleSaveTerm();
+                  }
+                }}>
                   <div className={g.formGrid}>
                     <label className={g.formField}>
                       <span>原文术语 *</span>
                       <input
                         type="text"
                         className={g.textInput}
+                        autoFocus
                         value={termDraft.source}
                         spellCheck={false}
                         placeholder="如：multi-head attention"
@@ -647,6 +673,7 @@ export default function GlossaryTab() {
                         type="button"
                         className={s.saveBtn}
                         disabled={busy}
+                        title="Ctrl+Enter 保存，Esc 取消"
                         onClick={handleSaveTerm}
                       >
                         {termDraft.id ? "保存修改" : "添加术语"}
