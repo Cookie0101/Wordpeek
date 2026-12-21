@@ -395,4 +395,22 @@ mod tests {
             "tauri.conf.json CSP 应允许 data: 图片: {csp}"
         );
     }
+
+    #[test]
+    fn default_capability_allows_window_destroy_for_close_requested_handlers() {
+        // 前端注册 onCloseRequested 后，Tauri v2 会在回调结束时调用 window.destroy()；
+        // 缺少 core:window:allow-destroy 会导致设置窗点关闭毫无反应
+        let raw = include_str!("../capabilities/default.json");
+        let doc: serde_json::Value =
+            serde_json::from_str(raw).expect("capabilities/default.json 解析失败");
+        let perms = doc["permissions"]
+            .as_array()
+            .expect("capabilities/default.json 缺少 permissions 数组");
+        let has = |p: &str| perms.iter().any(|v| v.as_str() == Some(p));
+        assert!(has("core:window:allow-close"), "必须包含 core:window:allow-close");
+        assert!(
+            has("core:window:allow-destroy"),
+            "必须包含 core:window:allow-destroy，否则 onCloseRequested 无法销毁窗口"
+        );
+    }
 }

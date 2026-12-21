@@ -217,14 +217,30 @@ export function useConfigForm() {
       else unlistenDot = fn;
     });
 
-    // 关闭时等待最后一帧写入，切换设置子页不会卸载本 hook。
+    // 关闭时等待最后一帧外观写入落盘，切换设置子页不会卸载本 hook。
+    // Tauri v2 注册 onCloseRequested 后会自动在回调结束后调 destroy()，无需 preventDefault 再递归 close()；
+    // 加重入标记和 2s 超时兜底，确保连点关闭或写盘异常时绝不卡死关窗。
     const win = getCurrentWindow();
-    const closing = win.onCloseRequested(async (event) => {
-      if (!writing.current || cancelled) return;
-      event.preventDefault();
-      await writing.current;
-      if (!cancelled) await win.close();
-    });
+    let closingNow = false;
+    let unlistenClose: (() => void) | undefined;
+    win.onCloseRequested(async (event) => {
+      if (cancelled) return;
+      if (closingNow) {
+        event.preventDefault();
+        return;
+      }
+      closingNow = true;
+      const pending = writing.current;
+      if (pending) {
+        await Promise.race([
+          pending.catch(() => {}),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 2000)),
+        ]);
+      }
+    }).then((off) => {
+      if (cancelled) off();
+      else unlistenClose = off;
+    }).catch(() => {});
 
     // 设置窗常驻打开期间在外部划词后，切回设置页自动刷新各词典缓存词条数
     const onFocus = () => {
@@ -239,7 +255,7 @@ export function useConfigForm() {
     return () => {
       cancelled = true;
       unlistenDot?.();
-      closing.then((off) => off());
+      unlistenClose?.();
       window.removeEventListener("focus", onFocus);
       if (savedTimerRef.current !== undefined) clearTimeout(savedTimerRef.current);
       if (noticeTimerRef.current !== undefined) clearTimeout(noticeTimerRef.current);
