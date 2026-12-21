@@ -252,8 +252,15 @@ export default function Popup() {
 
       // 截图结果回来时主窗口多半隐藏着：先定位到鼠标旁再 show+focus；
       // 用真实窗口尺寸（outerSize，物理像素）锚制，避免估算偏差导致漂移
+      let shownProgress: number | undefined;
       const shot = await listen<ShotResult>("screenshot-result", async (e) => {
-        const myCycle = acceptShot(guardRef.current, e.payload.shotId);
+        const { processing, shotId } = e.payload;
+        if (processing) {
+          await new Promise(resolve => setTimeout(resolve, 200));
+          if (disposed || guardRef.current.pendingShot !== shotId) return;
+          guardRef.current.request++;
+        }
+        const myCycle = processing ? guardRef.current.lifecycle : acceptShot(guardRef.current, shotId);
         if (myCycle === undefined) return;
         const stale = () => disposed || !isCycleCurrent(guardRef.current, myCycle);
         setBusy(false);
@@ -300,6 +307,11 @@ export default function Popup() {
           );
         };
         try {
+          if (!processing && shownProgress === shotId) {
+            await refit();
+            if (!stale()) await centerAt();
+            return;
+          }
           // 整个定位过程都在隐藏态完成：任何中间态都不该露脸（mouse 只用于挑屏，落点直接算居中）
           await win.hide();
           if (stale()) return;
@@ -319,6 +331,7 @@ export default function Popup() {
           console.error("定位截图卡片失败", err);
         }
         if (stale()) return;
+        if (processing) shownProgress = shotId;
         markShown(); // 记录 show 时刻 + 启动收起轮询（不依赖 blur 送达）
         await win.show();
         if (stale()) return;
@@ -729,6 +742,7 @@ export default function Popup() {
               busy={shotLoading}
             />
           )}
+          {shotResult.processing && <div className="translation-note" role="status">正在识别选区文字…</div>}
           {shotResult.error && <div className="error" role="alert">{shotResult.error}
             {draft.trim() && <button className="inline-action" onClick={() => retranslate(draft)}>重试</button>}
           </div>}

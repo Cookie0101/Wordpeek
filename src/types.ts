@@ -221,6 +221,7 @@ export interface WordInfo {
 /** 截图翻译结果卡片载荷（screenshot-result 事件） */
 export interface ShotResult {
   shotId: number;
+  processing?: boolean;
   ok: boolean;
   text: string | null;
   /** OCR 整理前原文（仅当 PDF 整理后与原文不同时下发，供预览/还原） */

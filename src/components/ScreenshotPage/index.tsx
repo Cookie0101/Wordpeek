@@ -11,6 +11,7 @@ export default function ScreenshotPage() {
   const [sel, setSel] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   // 定格背景：触发瞬间的快照（data URL）；空 = 后端编码失败，退回透明遮罩对实时桌面
   const [frozen, setFrozen] = useState("");
+  const [adjusting, setAdjusting] = useState(false);
   const dragging = useRef(false);
   // 松手已交给 finish（后端会隐藏本窗口，隐藏引发的 blur 不是用户取消），此时 blur 不再 cancel
   const finished = useRef(false);
@@ -71,6 +72,7 @@ export default function ScreenshotPage() {
     const reset = () => {
       sessionSeq.current++;
       dragging.current = false;
+      setAdjusting(false);
       setSel(null);
       setFrozen("");
     };
@@ -97,6 +99,8 @@ export default function ScreenshotPage() {
   }, []);
 
   const onMouseDown = (e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    setAdjusting(false);
     dragging.current = true;
     setSel({ x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY });
   };
@@ -115,6 +119,18 @@ export default function ScreenshotPage() {
     if (!dragging.current || !sel) return;
     dragging.current = false;
     const s = { ...sel, x1: e.clientX, y1: e.clientY };
+    if (e.shiftKey && Math.abs(s.x1 - s.x0) >= 8 && Math.abs(s.y1 - s.y0) >= 8) {
+      setSel({ x0: Math.min(s.x0, s.x1), y0: Math.min(s.y0, s.y1),
+        x1: Math.max(s.x0, s.x1), y1: Math.max(s.y0, s.y1) });
+      setAdjusting(true);
+      return;
+    }
+    finish(s);
+  };
+
+  const finish = (s: NonNullable<typeof sel>) => {
+    if (finished.current) return;
+    setAdjusting(false);
     sessionSeq.current++;
     setSel(null);
     setFrozen(""); // 会话结束，别把这一帧留到下一轮
@@ -131,6 +147,26 @@ export default function ScreenshotPage() {
     invoke("screenshot_finish", { x, y, w, h });
   };
 
+  useEffect(() => {
+    if (!adjusting || !sel) return;
+    const adjust = (e: KeyboardEvent) => {
+      if (e.key === "Enter") return finish(sel);
+      const dx = Number(e.key === "ArrowRight") - Number(e.key === "ArrowLeft");
+      const dy = Number(e.key === "ArrowDown") - Number(e.key === "ArrowUp");
+      if (!dx && !dy) return;
+      e.preventDefault();
+      setSel(rect => {
+        if (!rect) return null;
+        const { x0, y0, x1, y1 } = rect;
+        const x = Math.max(e.shiftKey ? x0 + 8 - x1 : -x0, Math.min(vw - x1, dx));
+        const y = Math.max(e.shiftKey ? y0 + 8 - y1 : -y0, Math.min(vh - y1, dy));
+        return { x0: e.shiftKey ? x0 : x0 + x, y0: e.shiftKey ? y0 : y0 + y, x1: x1 + x, y1: y1 + y };
+      });
+    };
+    document.addEventListener("keydown", adjust);
+    return () => document.removeEventListener("keydown", adjust);
+  }, [adjusting, sel, vw, vh, sx, sy]);
+
   return (
     <div
       className={s.mask}
@@ -140,11 +176,17 @@ export default function ScreenshotPage() {
       onMouseUp={onMouseUp}
     >
       {sel && <div className={s.size} style={{
-        left: Math.max(6, Math.min(sel.x0, sel.x1, vw - 180)),
+        left: Math.max(6, Math.min(sel.x0, sel.x1, vw - (adjusting ? 410 : 260))),
         top: Math.max(4, Math.min(sel.y0, sel.y1) - 32),
       }}>
-        {Math.round(Math.abs(sel.x1 - sel.x0) * sx)} × {Math.round(Math.abs(sel.y1 - sel.y0) * sy)}　Esc 取消
+        {Math.round(Math.abs(sel.x1 - sel.x0) * sx)} × {Math.round(Math.abs(sel.y1 - sel.y0) * sy)}　{adjusting ? "方向键移动 · Shift + 方向键缩放 · Enter 确认" : "按住 Shift 松手微调"} · Esc 取消
       </div>}
+      {sel && frozen && <div className={s.lens} style={{
+        left: sel.x1 + 134 > vw ? sel.x1 - 130 : sel.x1 + 18,
+        top: sel.y1 + 116 > vh ? sel.y1 - 112 : sel.y1 + 36,
+        backgroundSize: vw * 3 + "px " + vh * 3 + "px",
+        backgroundPosition: (56 - sel.x1 * 3) + "px " + (38 - sel.y1 * 3) + "px",
+      }} />}
       {sel ? (
         <div
           className={s.selection}

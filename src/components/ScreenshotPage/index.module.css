@@ -33,3 +33,24 @@
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
+
+.lens {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  width: 112px;
+  height: 76px;
+  background-image: inherit;
+  background-repeat: no-repeat;
+  background-color: #202328;
+  image-rendering: pixelated;
+  border-radius: 8px;
+  box-shadow: 0 0 0 2px white, 0 4px 14px #0006;
+}
+.lens::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(#3794ff99 0 0) center/1px 100% no-repeat,
+    linear-gradient(#3794ff99 0 0) center/100% 1px no-repeat;
+}

@@ -309,6 +309,10 @@ pub(crate) fn screenshot_finish(app: AppHandle, x: i32, y: i32, w: i32, h: i32) 
     let png = crate::capture::encode_png(&cropped, rect.w, rect.h)?;
     drop(session); // 后续流程不再需要会话锁
 
+    let mut progress = ctx.clone();
+    progress["processing"] = true.into();
+    let _ = app.emit_to("main", "screenshot-result", progress);
+
     // OCR 放后台线程避免阻塞命令；结果发主窗口弹卡片
     std::thread::spawn(move || {
         let ocr_lang = app
