@@ -1,13 +1,13 @@
-/* 输入翻译窗口专属样式 */
-/* 内边距与 .card（16px 18px）一致，两个窗口看起来是同一套版式；
-   padding 16×2 是 useAutoFitWindow("input", 33) 的常量来源，别改 */
+/* 输入翻译窗口专属样式：自由缩放 + 兼容最大化，窄窗上下布局、宽窗左右对照均撑满可视高度 */
 .layout {
   position: relative;
   isolation: isolate;
+  height: 100vh;
   padding: 16px 18px;
   box-sizing: border-box;
-  /* 撑满视口：窗口比内容高时多出来的部分画外壳面，否则露出原生窗口的白底 */
-  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   /* 与划词卡片同一个纸面底色（.card 用 --paper），两个窗口看起来是一张卡 */
   background: var(--paper);
   color: var(--ink);
@@ -27,29 +27,115 @@
   opacity: var(--app-bg-opacity, 0);
 }
 
-/* 内容高度上限：走 .card-body 的默认口径（33 = padding 16×2 + 1），与 chrome=33 对齐 */
-.layout :global(.card-body) {
-  max-height: calc(100vh - 33px);
-}
-
 /* macOS 把页面画到标题栏下面了：让出 28px 自绘头部（Overlay） */
 :root[data-os="mac"] .layout {
   position: relative;
   padding-top: 44px; /* 28 头部 + 原 16 */
 }
-:root[data-os="mac"] .layout :global(.card-body) {
-  max-height: calc(100vh - 61px);
+
+.workspace {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+  user-select: text;
+}
+.workspace :global(.icon-btn) {
+  height: 24px;
+  width: 24px;
 }
 
-.autoRun { display: inline-flex; align-items: center; color: var(--ink-2); gap: 5px; font-size: var(--t-small); cursor: pointer; margin-right: 4px; }
-.autoRun input { margin: 0; accent-color: var(--accent); }
+.autoRun {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink-2);
+  gap: 5px;
+  font-size: var(--t-small);
+  cursor: pointer;
+  margin-right: 4px;
+}
+.autoRun input {
+  margin: 0;
+  accent-color: var(--accent);
+}
 
-.editor, .result { min-width: 0; }
-.empty { display: none; }
-@media (min-width: 880px) {
-  .workspace { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 20px; }
-  .result { border-left: 1px solid var(--line); padding-left: 20px; }
-  .result > div:first-child { margin-top: 0; }
-  .editor textarea { min-height: 140px !important; }
-  .empty { display: grid; place-items: center; min-height: 164px; color: var(--ink-3); background: var(--wash); border-radius: var(--r-sm); }
+.editor {
+  flex: 0 0 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.sourceBox textarea {
+  min-height: 76px;
+  max-height: 44vh;
+}
+
+.result {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.result::-webkit-scrollbar {
+  width: 6px;
+}
+.result::-webkit-scrollbar-thumb {
+  background: var(--thumb);
+  border-radius: 3px;
+}
+.result > :first-child {
+  margin-top: 0;
+}
+
+.empty {
+  height: 100%;
+  min-height: 96px;
+  display: grid;
+  place-items: center;
+  color: var(--ink-3);
+  background: var(--wash);
+  border-radius: var(--r-sm);
+  font-size: var(--t-small);
+}
+
+@media (min-width: 780px) {
+  .workspace {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: stretch;
+    gap: 20px;
+  }
+  .editor {
+    height: 100%;
+    min-height: 0;
+  }
+  .sourceBox {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 10px;
+  }
+  .sourceBox textarea {
+    flex: 1 1 auto;
+    height: 100%;
+    min-height: 140px !important;
+    max-height: none;
+    field-sizing: fixed;
+    resize: none;
+    margin-bottom: 0;
+  }
+  .result {
+    height: 100%;
+    border-left: 1px solid var(--line);
+    padding-left: 20px;
+  }
+  .empty {
+    min-height: 164px;
+  }
 }

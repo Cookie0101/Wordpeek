@@ -3,7 +3,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { WordInfo } from "../../types";
-import { useAutoFitWindow } from "../../hooks/useAutoFitWindow";
 import SourceCompare from "../SourceCompare";
 import type { CompareRow } from "../SourceCompare";
 import SourceBox from "../SourceBox";
@@ -52,10 +51,6 @@ export default function InputPage() {
   const [pdfCleanup, setPdfCleanup] = useState<PdfCleanupState>(createIdleCleanupState);
   const [copiedKey, setCopiedKey] = useState("");
   const copiedTimerRef = useRef<number | undefined>(undefined);
-  // chrome=33（.input-layout 上下 padding 16×2 + 1px 余量，与 .card 的 16/18 一致）；
-  // min 只防塌，空态窗口贴着内容走；macOS 比 Windows 多一条 28px 自绘头部（Overlay 标题栏）
-  const headHeight = document.documentElement.dataset.os === "mac" ? 28 : 0;
-  const { setBody, refit } = useAutoFitWindow("input", 33 + headHeight, 180);
   const layoutRef = useRef<HTMLDivElement | null>(null);
   const taRef = useRef<HTMLTextAreaElement | null>(null);
   // 请求序号：慢的旧结果返回时丢弃，避免覆盖新查询（同 Popup.tsx 的 seqRef）
@@ -66,8 +61,7 @@ export default function InputPage() {
     const win = getCurrentWindow();
     win.show().catch(() => {});
     win.setFocus().catch(() => {});
-    refit(); // 首次按当前内容纠正窗口高度
-  }, [refit]);
+  }, []);
 
   useEffect(() => {
     // 窗口每次被唤到前台都聚焦输入框，省一次点击
@@ -263,9 +257,10 @@ export default function InputPage() {
     <div className={s.layout} ref={layoutRef}>
       {/* macOS 把页面画到标题栏下面了，这条是自绘的头部（拖拽 + 底色），Windows 下隐藏 */}
       <div className="win-head" data-tauri-drag-region />
-      <div className={"card-body " + s.workspace} ref={setBody}>
+      <div className={s.workspace}>
         <div className={s.editor}>
         <SourceBox
+          className={s.sourceBox}
           value={text}
           onChange={handleTextChange}
           label="原文"

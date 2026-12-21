@@ -17,6 +17,7 @@ export default function SourceBox({
   label,
   action,
   textareaRef,
+  className,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -32,9 +33,11 @@ export default function SourceBox({
   action?: ReactNode;
   /** 需要外部聚焦输入框时传入 ref（输入翻译窗口唤起时聚焦） */
   textareaRef?: LegacyRef<HTMLTextAreaElement>;
+  /** 外部布局覆盖类（如输入窗宽屏撑满高度） */
+  className?: string;
 }) {
   return (
-    <div className={s.box}>
+    <div className={className ? `${s.box} ${className}` : s.box}>
       {(label || action) && (
         <div className={s.labelRow}>
           {label && <span className={s.label}>{label}</span>}

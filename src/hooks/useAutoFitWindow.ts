@@ -31,15 +31,21 @@ export function useAutoFitWindow(
   const refitRef = useRef<() => Promise<void>>(() => Promise.resolve());
   useEffect(() => {
     if (!body) return;
+    const win = getCurrentWindow();
     let target = 0; // 已提交的目标高度（去重用它比）
     let userResizeAt = 0;
     let suppressUntil = 0;
+    let maximized = false;
     let trailing: ReturnType<typeof setTimeout> | undefined;
 
-    const canApply = () => Date.now() - userResizeAt > USER_RESIZE_QUIET;
+    const canApply = () => !maximized && Date.now() - userResizeAt > USER_RESIZE_QUIET;
     let fitFailed = false;
     let fitSeq = 0; // 防并发 fit_window 乱序返回覆盖 is-capped 状态
     const send = (h: number): Promise<void> => {
+      if (maximized) {
+        document.documentElement.classList.add("is-capped");
+        return Promise.resolve();
+      }
       const seq = ++fitSeq;
       suppressUntil = Date.now() + RESIZE_SUPPRESS;
       return invoke("fit_window", { label, height: h, viewport: window.innerHeight })
@@ -49,7 +55,7 @@ export function useAutoFitWindow(
           // 请求高 > 实际生效高 = Rust 钳到屏幕上限、内容真装不下，才允许出滚动条；CSS 据此遮条
           document.documentElement.classList.toggle(
             "is-capped",
-            h - Number(applied) > 0.5
+            maximized || h - Number(applied) > 0.5
           );
         })
         .catch(() => {
@@ -64,6 +70,10 @@ export function useAutoFitWindow(
     };
     // 不做逐帧动画：每帧一次前端→Rust 的 IPC 往返，帧率稳不住，反而比直接跳变更卡
     const apply = (): Promise<void> => {
+      if (maximized) {
+        document.documentElement.classList.add("is-capped");
+        return Promise.resolve();
+      }
       // scrollHeight：内容被盒子截断时才是真正的自然高度
       const content = Math.max(body.offsetHeight, body.scrollHeight);
       const h = Math.min(max, Math.max(min, Math.ceil(content) + chrome + FIT_SLACK));
@@ -80,23 +90,45 @@ export function useAutoFitWindow(
       }, USER_RESIZE_QUIET + 20);
     };
 
+    const syncMaximized = () =>
+      win
+        .isMaximized()
+        .then((next) => {
+          if (disposed) return next;
+          const was = maximized;
+          maximized = next;
+          if (next) {
+            document.documentElement.classList.add("is-capped");
+          } else if (was) {
+            // 退出最大化后重新按内容适配高度
+            target = 0;
+            schedule();
+          }
+          return next;
+        })
+        .catch(() => maximized);
+
     // 不用 requestAnimationFrame：窗口显示前是隐藏状态，rAF 会被节流甚至不触发
     const ro = new ResizeObserver(() => (canApply() ? apply() : schedule()));
     ro.observe(body);
     // 盒子到 max-height 封顶后 ResizeObserver 不再触发（内容再多盒子不变大），改盯 DOM 节点增删
     const mo = new MutationObserver(() => (canApply() ? apply() : schedule()));
     mo.observe(body, { childList: true, subtree: true, characterData: true });
-    apply(); // 首次测量（ResizeObserver 只保证后续变化）
 
     // 用户拖拽：暂停适配，停 300ms 后补一次；自己 set_size 引发的 onResized 用抑制窗口跳过，
-    // 否则正常适配被自己误伤
+    // 否则正常适配被自己误伤；最大化期间完全暂停适配并放行内部滚动
     let disposed = false;
     let unlistenResize: (() => void) | undefined;
-    getCurrentWindow()
+    void syncMaximized().then((isMax) => {
+      if (!disposed && !isMax) void apply();
+    });
+    win
       .onResized(() => {
         if (Date.now() < suppressUntil) return;
         userResizeAt = Date.now();
-        schedule();
+        void syncMaximized().then((isMax) => {
+          if (!disposed && !isMax) schedule();
+        });
       })
       .then((f) => {
         if (disposed) f(); // 晚到的订阅：立刻退订，不留泄漏
@@ -105,13 +137,15 @@ export function useAutoFitWindow(
 
     // 窗口从隐藏态被 show 出来时，隐藏期间的 set_size 可能没落地：拿到焦点即强制重报一次
     // refit 返回 Promise（fit_window 已落地）：调用方可以「先量好尺寸再 show」，避免先闪一个旧高度
-    const refit = (): Promise<void> => {
-      // target 清零强制重报；fitFailed 后 target=0 的重试语义与此一致。
-      // 显式 refit 是“现在就量”，清掉拖拽静默期，不然刚 setSize 过的话要等 300ms 才发
-      target = 0;
-      userResizeAt = 0;
-      return apply();
-    };
+    const refit = (): Promise<void> =>
+      syncMaximized().then((isMax) => {
+        if (disposed || isMax) return;
+        // target 清零强制重报；fitFailed 后 target=0 的重试语义与此一致。
+        // 显式 refit 是“现在就量”，清掉拖拽静默期，不然刚 setSize 过的话要等 300ms 才发
+        target = 0;
+        userResizeAt = 0;
+        return apply();
+      });
     window.addEventListener("focus", refit);
     refitRef.current = refit;
     return () => {

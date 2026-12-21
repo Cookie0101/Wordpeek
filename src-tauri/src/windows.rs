@@ -40,6 +40,10 @@ pub(crate) fn fit_window(app: AppHandle, label: String, height: f64, viewport: O
         .ok_or_else(|| format!("窗口不存在: {label}"))?;
     let scale = win.scale_factor().map_err(|e| e.to_string())?;
     let inner = win.inner_size().map_err(|e| e.to_string())?;
+    // 最大化状态下绝不改尺寸或位置，避免把用户最大化的窗口强行缩回内容高
+    if win.is_maximized().unwrap_or(false) {
+        return Ok(inner.height as f64 / scale);
+    }
     let outer = win.outer_size().map_err(|e| e.to_string())?;
     let pos = win.outer_position().map_err(|e| e.to_string())?;
     // 标题栏/边框占掉的逻辑像素：无边框弹窗为 0，带标题栏的窗口约 31
@@ -133,11 +137,15 @@ fn spawn_or_show_window(
     url: &str,
     w: f64,
     h: f64,
+    min_size: Option<(f64, f64)>,
     resizable: bool,
     drag_drop: bool,
     borderless: bool,
 ) {
     if let Some(win) = app.get_webview_window(label) {
+        if win.is_minimized().unwrap_or(false) {
+            let _ = win.unminimize();
+        }
         let _ = win.show();
         if !borderless {
             let _ = win.set_focus();
@@ -161,6 +169,9 @@ fn spawn_or_show_window(
         .inner_size(w, h)
         .resizable(resizable)
         .visible(false);
+        if let Some((mw, mh)) = min_size {
+            builder = builder.min_inner_size(mw, mh);
+        }
         if drag_drop {
             builder = builder.disable_drag_drop_handler();
         }
@@ -210,7 +221,7 @@ pub(crate) fn show_hud(app: &AppHandle, text: &str) {
         return;
     }
     // shortcut: close 在途的同帧再按可能走新建分支丢一次 emit，但新窗挂载领到的仍是最新文案
-    spawn_or_show_window(app, "hud", "Wordpeek", "/?page=hud", 360.0, 72.0, false, false, true);
+    spawn_or_show_window(app, "hud", "Wordpeek", "/?page=hud", 360.0, 72.0, None, false, false, true);
 }
 
 /// HUD 页面挂载后领首帧文案（取走即清空，避免下次重建重复显示旧提示）
@@ -291,6 +302,7 @@ pub(crate) fn open_settings(app: AppHandle) {
         "/?page=settings",
         600.0,
         460.0,
+        None,
         false,
         true,
         false,
@@ -306,8 +318,9 @@ pub(crate) fn open_input_window(app: &AppHandle) {
         "input",
         "Wordpeek 输入翻译",
         "/?page=input",
-        560.0,
-        320.0,
+        640.0,
+        440.0,
+        Some((460.0, 320.0)),
         true,
         false,
         false,
@@ -411,6 +424,14 @@ mod tests {
         assert!(
             has("core:window:allow-destroy"),
             "必须包含 core:window:allow-destroy，否则 onCloseRequested 无法销毁窗口"
+        );
+        assert!(
+            has("core:window:allow-is-maximized"),
+            "必须包含 core:window:allow-is-maximized，供自适应高度跳过最大化状态"
+        );
+        assert!(
+            has("core:window:allow-maximize"),
+            "必须包含 core:window:allow-maximize，供恢复窗口最大化状态"
         );
     }
 }
