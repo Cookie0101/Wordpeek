@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import type {
   AppConfig,
   AppearanceConfig,
@@ -217,26 +216,12 @@ export function useConfigForm() {
       else unlistenDot = fn;
     });
 
-    // 关闭时等待最后一帧外观写入落盘，切换设置子页不会卸载本 hook。
-    // Tauri v2 注册 onCloseRequested 后会自动在回调结束后调 destroy()，无需 preventDefault 再递归 close()；
-    // 加重入标记和 2s 超时兜底，确保连点关闭或写盘异常时绝不卡死关窗。
-    const win = getCurrentWindow();
-    let closingNow = false;
+    // 只通知原生窗口写入已结束。即使 WebView 无响应，关闭也由 Rust 兜底。
     let unlistenClose: (() => void) | undefined;
-    win.onCloseRequested(async (event) => {
-      if (cancelled) return;
-      if (closingNow) {
-        event.preventDefault();
-        return;
-      }
-      closingNow = true;
-      const pending = writing.current;
-      if (pending) {
-        await Promise.race([
-          pending.catch(() => {}),
-          new Promise<void>((resolve) => window.setTimeout(resolve, 2000)),
-        ]);
-      }
+    listen<string>("settings-close-request", async ({ payload }) => {
+      if (cancelled || !/^settings-close-ready-[0-9]+$/.test(payload)) return;
+      await writing.current?.catch(() => {});
+      if (!cancelled) await emit(payload).catch(() => {});
     }).then((off) => {
       if (cancelled) off();
       else unlistenClose = off;

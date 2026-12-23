@@ -1,7 +1,8 @@
 //! 窗口生命周期：按需创建/置前、高度自适应命令、居中。从 main.rs 整体迁出（纯移动不改逻辑）。
 
 use parking_lot::Mutex;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Listener, Manager};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use crate::geometry;
 
@@ -142,6 +143,55 @@ pub(crate) fn close_settings(app: &AppHandle) {
     }
 }
 
+// 仅第一次关闭给前端留出保存时间。重复关闭走系统默认路径，不能一直被拦截。
+#[derive(Default)]
+struct SettingsClose {
+    requested: AtomicBool,
+    destroyed: AtomicBool,
+}
+
+impl SettingsClose {
+    fn begin(&self) -> bool {
+        !self.requested.swap(true, Ordering::SeqCst)
+    }
+
+    fn should_finish(&self) -> bool {
+        !self.destroyed.load(Ordering::SeqCst)
+    }
+}
+
+fn install_settings_close(win: &tauri::WebviewWindow) {
+    static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
+    let state = std::sync::Arc::new(SettingsClose::default());
+    let app = win.app_handle().clone();
+    win.on_window_event(move |event| match event {
+        tauri::WindowEvent::Destroyed => state.destroyed.store(true, Ordering::SeqCst),
+        tauri::WindowEvent::CloseRequested { api, .. } if state.begin() => {
+            let Some(window) = app.get_webview_window("settings") else { return };
+            // 每次只接收本次请求的回执，旧窗口的迟到消息不能关闭新窗口。
+            let reply = format!("settings-close-ready-{}", NEXT_REQUEST.fetch_add(1, Ordering::Relaxed));
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let listener = app.once(reply.clone(), move |_| { let _ = tx.send(()); });
+            if app.emit_to("settings", "settings-close-request", reply).is_err() {
+                app.unlisten(listener);
+                return;
+            }
+            api.prevent_close();
+            let state = state.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = tokio::time::timeout(std::time::Duration::from_secs(2), rx).await;
+                window.app_handle().unlisten(listener);
+                if state.should_finish() {
+                    if let Err(err) = window.destroy() {
+                        eprintln!("[settings] 销毁窗口失败，可再次关闭: {err}");
+                    }
+                }
+            });
+        }
+        _ => {}
+    });
+}
+
 /// 已存在则 show+置前；没建过就在事件循环线程按需创建为隐藏态（内容就绪后前端自己 show），首次创建居中。
 /// macOS 用 Overlay 标题栏（交通灯浮在自绘头部上）；drag_drop: true 加 disable_drag_drop_handler（设置窗要拖拽排序）；
 /// borderless: true 建为无边框透明置顶小窗（划词切换 HUD），已存在时只 show 不抢焦点
@@ -173,6 +223,10 @@ fn spawn_or_show_window(
     let owned_url = url.to_string();
     // Windows 上 webview 窗口必须在事件循环线程创建，托盘/快捷键/齿轮回调不保证在主线程
     let spawn = app.run_on_main_thread(move || {
+        // 多个打开请求可能同时通过外层检查，主线程创建前再确认一次。
+        if for_builder.get_webview_window(&owned_label).is_some() {
+            return;
+        }
         // macOS 分支会重新赋值 builder，Windows 构建下可能才是 unused_mut
         #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
         let mut builder = tauri::WebviewWindowBuilder::new(
@@ -206,6 +260,9 @@ fn spawn_or_show_window(
         }
         match builder.build() {
             Ok(win) => {
+                if owned_label == "settings" {
+                    install_settings_close(&win);
+                }
                 if borderless || is_transparent_overlay_label(&owned_label) {
                     // Windows 上无边框透明窗（含按需创建的 hud）必须同步关闭 Win11 系统圆角并锁死透明底色，
                     // 避免 DWM 叠出圆角或深色黑框
@@ -311,6 +368,12 @@ pub(crate) fn set_caption_color(window: tauri::WebviewWindow, bg: String, fg: St
 /// 一级菜单与窗口尺寸/最大化态均持久化，重开自动恢复
 #[tauri::command]
 pub(crate) fn open_settings(app: AppHandle) {
+    // 单实例 WM_COPYDATA、托盘及同步 IPC 回调都可能运行在窗口线程。
+    // 先退出当前消息处理，再由工作线程投递建窗任务，避免同步嵌套创建 WebView2。
+    tauri::async_runtime::spawn_blocking(move || show_settings(app));
+}
+
+fn show_settings(app: AppHandle) {
     let layout = app
         .state::<crate::translate::SharedConfig>()
         .lock()
@@ -434,6 +497,19 @@ mod tests {
             csp.contains("img-src") && csp.contains("data:"),
             "tauri.conf.json CSP 应允许 data: 图片: {csp}"
         );
+    }
+
+    #[test]
+    fn settings_close_only_defers_once_and_never_targets_a_reopened_window() {
+        let first = super::SettingsClose::default();
+        assert!(first.begin());
+        assert!(first.should_finish());
+        assert!(!first.begin(), "首次销毁失败后，重试必须走原生关闭");
+        first.destroyed.store(true, std::sync::atomic::Ordering::SeqCst);
+        let reopened = super::SettingsClose::default();
+        assert!(reopened.begin());
+        assert!(!first.should_finish());
+        assert!(reopened.should_finish());
     }
 
     #[test]
