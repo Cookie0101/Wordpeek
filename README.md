@@ -1,6 +1,6 @@
 # Wordpeek — 极简划词翻译
 
-**极简** 开箱即用，配置极少，在任意窗口选中单词，弹出翻译卡片自动翻译。
+选中文字，按 **`Alt+Z`** 或点选区旁的小图标，就能在原处查词。遇到无法选中的字幕或扫描件，用 **`Alt+S`** 框选。想自己输入原文，用 **`Alt+X`**。
 
 ![](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-blue) ![](https://img.shields.io/badge/license-MIT-green) [![](https://img.shields.io/github/stars/Cookie0101/Wordpeek?style=flat&label=star)](https://github.com/Cookie0101/Wordpeek/stargazers)
 
@@ -16,78 +16,86 @@
 
 ![](./src/assets/demo.gif)
 
-## 功能
-
-- **划词翻译**：选中文字后按快捷键（默认 `Alt+Z`）或点击划词轻提示弹出翻译卡片（macOS 将 `Alt` 替换为 `⌥ Option`）
-- **截图翻译**：`Alt+S` 框选屏幕区域，松手后调用系统原生 OCR 离线识别，再翻译可编辑的原文。按住 Shift 松手可微调选区，方向键移动，Shift 加方向键缩放，Enter 确认
-- **输入翻译**：`Alt+X` 唤出独立输入窗，打字/粘贴即译，支持窗口内划词迷你词典卡
-- **离线词典（MDX）**：支持导入多本牛津、剑桥、朗文等本地 MDict (`.mdx`) 词典文件，`<1ms` 纯离线查词，支持自由重命名、优先级排序与词条内链（`entry://`）就地跳转
-- **内置单词词典（在线 + 离线缓存双模式）**：内置**有道词典**、**剑桥双解**（含 CEFR 等级、英文原版释义与双语例句）、**欧路词典**，全免 Key，每本词典均可独立选择「离线优先 / 仅离线 / 仅在线 / 关闭」与优先级排序，查过的词自动存入本地 LRU 缓存
-- **句子与长文翻译**：默认**必应翻译**自动兜底，支持开启 **DeepL 官方免费源**、配置**小牛翻译（Niutrans）**以及添加多组**自定义自建 DeepL / DeepLX 端点**（自动兼容 `/translate` 与 `/v2/translate`，本机与局域网服务自动直连不走代理），支持拖动手柄调整优先级、聚焦手柄后用方向键排序与一键测试连通性
-- **PDF 论文文本整理**：自动合并段内断行与排版断词，保留段落、列表、数学公式与原有复合连字符，支持在弹窗与输入窗中预览对比、应用整理与一键还原重译
-- **本地历史与生词本**：支持可关闭/搜索/清空的查词历史、独立收藏生词本（清空历史不影响生词本）、批量删除与限时撤销，可选中生词导出 Anki 兼容 UTF-8 TSV（默认不保存截图原图）
-- **专业术语表**：按项目维护领域术语与批量导入，翻译结果自动高亮命中术语并保留原始译文供比对
-- **常规与外观**：支持开机自启、自由录制快捷键（含冲突检测与一键恢复默认）、跟随系统 / 浅色 / 深色主题，以及 6 套预设配色/自定义强调色、多种背景风格、浅色与深色实时预览、本机自定义预设与一键恢复默认，详细更新记录见 [CHANGELOG.md](./CHANGELOG.md)
-- **自动更新**：设置 → 关于里检查。Windows 下载验签后自动安装重启；macOS 可检查新版本并前往 Releases 下载安装包
-
 ## 下载安装
 
-**Windows**：前往 [Releases](../../releases) 下载 `Wordpeek_x.x.x_x64-setup.exe` 安装。
+在 [GitHub Releases](https://github.com/Cookie0101/Wordpeek/releases) 展开所需版本的 Assets，按系统选择文件。各平台独立打包，同一版本的文件可能分批出现。
 
-**macOS**（Apple Silicon，macOS 11+）：前往 [Releases](../../releases) 下载 `Wordpeek_x.x.x_aarch64.dmg` 安装。（目前只出 arm64 包，支持 m 系列芯片）
+| 平台 | 文件 | 使用方式 |
+| --- | --- | --- |
+| Windows x64 | `Wordpeek_*_x64-setup.exe` | 安装后从开始菜单打开 |
+| Windows x64 | `Wordpeek_*_x64-portable.exe` | 直接运行，配置和学习数据仍写入本机用户目录 |
+| macOS 11+，Apple Silicon | `Wordpeek_*_aarch64.dmg` | 打开镜像，将 Wordpeek 拖到「应用程序」 |
 
-### macOS 权限（首次运行必读）
+遇到系统安全提示时，请先核对仓库、版本和文件来源。来源不明或收到恶意软件警报时请停止运行。也可以按下文从源码构建。
 
-macOS 首次使用需在「系统设置 → 隐私与安全性」授权两项：
+macOS 用户可在「设置 → 系统权限」检查授权。在系统「隐私与安全性」中，划词读取选区需要「辅助功能」，截图翻译需要「屏幕录制」。按需授权后重启 Wordpeek。
 
-| 权限     | 用途         |
-| -------- | ------------ |
-| 辅助功能 | 读取选中文本 |
-| 屏幕录制 | 截图翻译     |
+## 快速上手
 
-**授权后必须重启应用才生效**
+以下为默认快捷键。macOS 用 `⌥ Option` 代替 `Alt`。如与其他软件冲突，在「设置 → 常规与快捷键」重新录制。
 
-Wordpeek 没有签名证书（ad-hoc 签名），系统把权限记在这一份二进制的指纹上，所以**每次重新构建、或换一个版本的安装包，都要重新授权一次**（旧勾选看似还在、实际不生效）：先跑下面的 `tccutil reset` 清掉旧记录，再重新勾选并重启。
+| 快捷键 | 操作 |
+| --- | --- |
+| `Alt+Z` | 翻译选中的单词或句子 |
+| `Alt+S` | 框选屏幕，识别文字并翻译 |
+| `Alt+X` | 打开输入翻译窗口 |
+| `Alt+W` | 开启或关闭划词轻提示 |
 
-不想手动找入口，可以在终端里：
-```sh
-# 去隔离（跳过 Gatekeeper）并启动；之后在 应用内「设置 → 系统权限」按提示逐项授权
-xattr -dr com.apple.quarantine /Applications/Wordpeek.app && open -a Wordpeek
+### 划词、截图与输入
 
-# 也可以直接跳面板（macOS 13+ 的新扩展 ID；系统设置一次只能显示一个面板，分行执行）
-open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility"
-open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_ScreenCapture"
-# macOS 11/12 把上面两行的 com.apple.settings.PrivacySecurity.extension 换成 com.apple.preference.security
+- **划词**。要对照原文阅读，点图钉固定卡片。点词形或同义词继续查词，用返回和前进切换词条。划词卡和输入窗可用 `Ctrl+Shift+C` 复制译文，macOS 用 `⌘+Shift+C`。
+- **截图**。默认松手后在本机识别。按住 `Shift` 松手进入微调，方向键移动选区，`Shift+方向键` 调整大小，`Enter` 确认，`Esc` 取消。识别有误时可直接改原文，按 `Enter` 重译。
+- **输入**。输入或粘贴后按 `Enter` 翻译，`Shift+Enter` 换行。可撤销清空，也可在窗口内划词查词。勾选「自动翻译」后，停止输入约 500 毫秒才会触发翻译，仅对本次窗口有效。
+- **阅读 PDF**。在弹窗或输入窗预览断行与断词整理效果。遇到公式或原有连字符被误改，可以还原原文重译。
 
-# 授权状态卡住时重置记录再重新勾（勾选本身必须手动，命令行改不了 TCC）
-tccutil reset Accessibility com.wordpeek.desktop
-tccutil reset ScreenCapture com.wordpeek.desktop
-```
+## 翻译源与离线词典
 
-### ⚠️ 安装时的安全提示
+在「设置 → 翻译源」选择分组。拖动行首手柄调整查询顺序，按 `Esc` 取消拖动。也可用 `Tab` 聚焦手柄，再按上下方向键排序。
 
-本项目没有代码签名证书，系统会拦截——**这是所有未签名软件的正常现象，不代表文件有问题**。
+| 分组 | 可配置内容 |
+| --- | --- |
+| 本地词典 | 导入、重命名或排序多本 MDict（`.mdx`）词典，支持 `entry://` 词条内链 |
+| 单词词典 | 有道、剑桥双解、欧路可分别设置离线优先、仅离线、仅在线或关闭 |
+| 句子翻译 | 可配置 DeepL 免费源、小牛翻译、自建 DeepL 或 DeepLX 端点并测试连接，必应固定在末尾兜底 |
 
-**macOS**：首次打开会被 Gatekeeper 拦下，提示「Apple 无法验证 “Wordpeek” 是否包含恶意软件」，解除拦截**关键是第 2 步不能跳**：
+符合条件的词条会先查本地词典。词典未命中时可能继续走句子翻译。「仅离线」只约束对应词典，不能保证整次翻译都离线。
 
-1. 把 Wordpeek 拖进「应用程序」，双击一次让它被拦下——弹窗里点「取消」或「完成」，**不要点「移到废纸篓」**
-2. 打开「系统设置 → 隐私与安全性」，滚到「安全性」区域，这时才会出现「已阻止使用 “Wordpeek”」和「仍要打开」（没被拦过就不会出现这一行，很多人卡在这里）
-3. 点「仍要打开」
+## 历史、生词本与术语表
 
-**Windows**：SmartScreen 点「更多信息 → 仍要运行」；杀毒软件提示选「信任」或加白名单即可。
+- 在「历史与生词」搜索词条、译文、备注或标签。点「管理」可全选当前筛选结果、批量删除或只导出选中的生词。删除后可短时撤销最近一次操作。清空历史会保留生词本。
+- 导入 Anki 时使用 UTF-8 编码和制表符分隔的 TSV 文件。
+- 在「术语表」按项目维护或批量导入术语，启用项目后可对照高亮术语与原始译文。按 `Ctrl+F` 搜索，空格分隔多个关键词。编辑时按 `Ctrl+Enter` 保存或 `Esc` 取消，macOS 可用 `⌘` 替代 `Ctrl`。
 
-**为什么可以放心**：全部源码开放，可审阅或自行构建；应用**不收集、不上传任何个人信息**（查词历史、生词本与术语表均仅保存在本地配置目录，可随时关闭或清空）
+## 外观与窗口布局
+
+在设置侧栏搜索「预设」「背景」或「快捷键」，按 `Enter` 跳到首个匹配分组。「外观」可同时预览浅色与深色效果。选好主题、配色和背景后，在「我的预设」命名保存。恢复默认外观会保留本机预设。
+
+设置窗和输入窗支持缩放、最大化，重开时恢复布局。输入工作区宽度达到 780 个 CSS 像素时，原文与译文并排显示。拖动分隔条调整两栏比例，双击恢复默认。设置侧栏也可以这样调整。截图结果卡与划词卡分别记忆宽度。
+
+## 隐私与数据存储
+
+截图 OCR 在本机完成，学习记录不保存截图原图。使用在线词典或翻译服务时，查询文本可能发往按优先级尝试的多个服务。自动翻译开启期间，停顿处尚未写完的文本也可能被发送。
+
+历史、生词本、术语表和配置保存在本机。关闭记录历史后仍可手动收藏生词。反馈问题时请遮盖原文、密钥、私人端点和个人路径，避免上传完整配置文件。
+
+## 常见问题
+
+**选中文字后没有提示图标？** 先用 `Alt+Z` 试译，再用 `Alt+W` 切换轻提示。检查快捷键冲突，macOS 还需检查辅助功能权限。
+
+**怎样关闭设置窗或退出程序？** 关闭设置窗后程序仍在托盘或菜单栏运行。首次关闭最多等待外观写入两秒，再次关闭可直接退出设置窗。要完全退出，请使用托盘或菜单栏的退出选项。
+
+**怎样更新？** 在「设置 → 关于」检查更新。Windows 下载并验签后安装重启，macOS 前往 Releases 下载对应 DMG。查看[更新日志](CHANGELOG.md)了解各版本改动。
 
 ## 从源码构建
 
-前置：Node.js 18+、Rust；Windows 需 MSVC 工具链 + [Visual Studio Build Tools](https://visualstudio.microsoft.com/zh-hans/visual-cpp-build-tools/)，macOS 需 Xcode Command Line Tools（`xcode-select --install`）。
+建议使用与 CI 一致的 Node.js 22（22.13 或更高的 22.x）及 Rust stable。Windows 需要 MSVC 和 [Visual Studio Build Tools](https://visualstudio.microsoft.com/zh-hans/visual-cpp-build-tools/)，macOS 需要 Xcode Command Line Tools。
 
-```bash
-npm install
+```sh
+npm ci
 npm run tauri build
 ```
 
-参与开发请参阅[开发规范](CONTRIBUTING.md)，了解如何拆分提交和验证改动。
+开发时可用 `npm run tauri dev`。另见[开发规范](CONTRIBUTING.md)、[测试指南](docs/TESTING.md)和[路线图](docs/ROADMAP.md)。
 
 ## 反馈与致谢
 - 本分支的 Bug、建议或使用问题，请直接在本仓库 [Issues](../../issues) 提交（请勿向原项目反馈本 Fork 的问题）。
