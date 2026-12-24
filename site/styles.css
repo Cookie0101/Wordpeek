@@ -295,6 +295,16 @@ h1 {
 h1 .accent {
   color: var(--accent);
 }
+.fork-note {
+  margin: 12px 0;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.fork-note a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .lead {
   max-width: 33em;
   margin: 26px 0 0;
