@@ -95,7 +95,7 @@ export default function AboutTab() {
         <div>
           <strong>Wordpeek</strong>
           {update?.current_version && <span>v{update.current_version}</span>}
-          <div>划词、输入与截图翻译</div>
+          <div>由 Cookie0101 独立维护的衍生版本</div>
         </div>
       </div>
 
@@ -161,11 +161,14 @@ export default function AboutTab() {
       {/* 开源入口：合并原「其他」页的 Star / Issue，去掉推荐语文案 */}
       <div className={s.updateTip}>
         <span className={s.tipText}>
-          <code>Cookie0101/Wordpeek</code>
+          感谢 mrzym99 开源 Wordpeek · MIT 许可
         </span>
         <div className={s.tipActions}>
+          <button className={s.updateBtn} onClick={() => openUrl("https://github.com/mrzym99/Wordpeek").catch(() => {})}>
+            上游项目
+          </button>
           <button className={s.updateBtn} onClick={() => openUrl(REPO_URL).catch(() => {})}>
-            项目主页
+            本版主页
           </button>
           <button
             className={s.updateBtn}
